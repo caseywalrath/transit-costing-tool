@@ -26,6 +26,8 @@ No Dexie version change. No backup schema change. Packages are independent excep
 
 The default rule of `AGENTS.md` applies: one package at a time. At each package's end the agent reports the result and recommends the next package and model. The agent does not start the next package until the user asks. The Opus-orchestrator exception of the GTFS and timepoint plans does not cover this plan unless the user approves it for this plan.
 
+**User approval 2026-12-03:** the user asked Opus to orchestrate this plan, delegating each package to the named model and doing Opus packages directly. Opus runs the packages in order, reviews each diff, and stops only at the visual gates' user confirmation (reported, not waited on), at closeout, and on anything this plan does not decide.
+
 Suggested order: DR4 and DR6 (small, independent), DR2, DR1, DR3, DR5a, DR5b, DRX.
 
 - One commit per package, with the `Verified:` lines from `AGENTS.md`. Push after each package. No pull request until the user asks.

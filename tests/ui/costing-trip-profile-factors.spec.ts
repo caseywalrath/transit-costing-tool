@@ -71,8 +71,10 @@ test('the Vehicle requirement surface solves vehicles, layover, or headway, and 
 
 test('each Trip Profile keeps its own factors, and changing to another Profile with unsaved factors asks first', async ({ page }) => {
   await open(page);
-  // Decision 0077: the Route field menu replaces the subtitle; All routes edits the Trip Profile's factors.
+  // Decision 0077: the Route field menu sits in the panel context; All routes edits the Trip Profile's factors.
   await expect(factorsPanel(page).getByRole('button', { name: 'Route: All routes' })).toBeVisible();
+  // Decision 0093 item 4: the subtitle names the Trip profile whose factors the grid edits.
+  await expect(factorsPanel(page)).toContainText('Trip profile Default');
   await editGridCell(gridCell(factors(page), 'All days layover percent'), '22.2');
   await page.getByRole('button', { name: 'Save factors', exact: true }).click();
   // The save bar hides while the save runs ("Saving…"), so wait for the stored record instead.
@@ -82,6 +84,8 @@ test('each Trip Profile keeps its own factors, and changing to another Profile w
   // Another Profile starts blank, and unsaved edits there are guarded when the basis changes.
   await chooseCostBasis(page, 'Estimated from running time', 'Alternative');
   await expect(page.getByRole('region', { name: 'Scope', exact: true }).getByRole('button', { name: /^Trip profile: / }).locator('.switcher__name')).toHaveText('Alternative');
+  // Decision 0093 item 4: after the working Trip profile changes, the subtitle names the new profile.
+  await expect(factorsPanel(page)).toContainText('Trip profile Alternative');
   await expect(gridCell(factors(page), 'All days layover percent')).toHaveText('');
   await editGridCell(gridCell(factors(page), 'All days layover percent'), '12.2222');
   // Decision 0081 (D5): the Trip profile is chosen in the breadcrumb; leaving unsaved factors asks first.
