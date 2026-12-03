@@ -66,6 +66,9 @@
 .cycle-table thead th { white-space: normal; line-height: 1.2; vertical-align: bottom; }
 .cycle-table tbody th[scope='row'], .cycle-table tfoot th[scope='row'] { font-size: var(--font-size-note); }
 .cycle-table tfoot { background: var(--color-sunken); font-weight: var(--font-weight-bold); }
+/* Decision 0093 item 5.6: a Route and day with two or more cycles shows a total row and one indented row per cycle. */
+.cycle-table tbody tr.cycle-row--cycle th[scope='row'] { padding-left: var(--space-5, 20px); font-weight: var(--font-weight-regular, 400); color: var(--color-text-muted); text-align: left; }
+.cycle-table tbody tr.cycle-row--total th[scope='row'] { text-align: left; }
 .cycle-input { box-sizing: border-box; width: 6.5em; text-align: right; font-variant-numeric: tabular-nums; }
 .cycle-solved { display: inline-block; box-sizing: border-box; width: 6.5em; padding: 0 var(--space-2); border-radius: var(--radius-control); background: var(--color-selection); color: var(--color-accent-strong); font-weight: var(--font-weight-bold); line-height: var(--control-height); }
 .costing-lower-grid > section { min-width: 0; }

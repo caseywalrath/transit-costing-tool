@@ -111,6 +111,7 @@ This section holds the conventions of the interface revision (packages UR-0 to U
 - The Cost breakdown has the same eleven columns for both cost bases: Service day, Days, Trips, Blocks, Daily running (h), Daily revenue (h), Daily platform (h), Daily cost, and the three annual columns. A value the basis does not have shows "—": Trips and Daily running on the blocked basis, Blocks on the estimated basis. Columns have fixed widths (day 11%, counts 5.5%, hours 9.5%, Daily cost 11%, Annual cost 13.5% so a twelve-digit cost fits at 1024 px); day names are left-aligned. No captions mark estimated values or All days factors.
 - **Yearly outlook** is the only supporting panel below the breakdown (at most 560 px wide). The Exclusions and Estimate basis panels were removed on 2026-11-04; excluded blocks and unassigned trips are reviewed on the Blocking tab, and the Partial estimate badge and the cost summary's partial dialog still report them.
 - "Export costing CSV" is a visible button in header row 2 (UR-5); the Costing actions menu no longer exists.
+- **Vehicle requirement and loops (Decision 0093 item 5.6).** A Route and day with one cycle is one row; with two or more cycles (separate loop directions) it is a total row (the shared Layover %, the Σ or typed total vehicles, the revenue, the cost, and **Use**) followed by one indented row per cycle (running time, headway, vehicles), whose accessible names add the Route and cycle label.
 
 ### Trips tab layout (UR-6c, UR-8, UR-9)
 
