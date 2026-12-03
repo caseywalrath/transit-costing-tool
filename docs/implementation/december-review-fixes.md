@@ -46,7 +46,7 @@ Suggested order: DR4 and DR6 (small, independent), DR2, DR1, DR3, DR5a, DR5b, DR
 
 ### DR1 — Default cost basis (Decision 0093 item 1)
 
-**Files:** `src/domain/costing.ts`, `src/domain/costing.test.ts`, `src/application/costingService.ts`, `src/application/costingService.test.ts`, `src/ui/preferences.ts`, `src/ui/preferences.test.ts`, `src/ui/App.tsx`, `src/ui/costing/CostingWorkspace.tsx` (only if the Blocking-scenario choice must report back; see step 5), browser specs listed in Part 5 that assume Blocked, `tests/ui/support/ui.ts` (only to add a helper), `architecture_overview.md` (Summary and Cost Model: one sentence), `docs/ui-conventions.md` (working context memory: one sentence).
+**Files:** `src/domain/costing.ts`, `src/domain/costing.test.ts`, `src/application/costingService.ts`, `src/application/costingService.test.ts`, `src/application/ports.ts` (the `CostingQueries` method; added 2026-12-03), `src/ui/preferences.ts`, `src/ui/preferences.test.ts`, `src/ui/App.tsx`, `src/ui/costing/CostingWorkspace.tsx` (only if the Blocking-scenario choice must report back; see step 5), browser specs listed in Part 5 that assume Blocked, `tests/ui/support/ui.ts` (only to add a helper), `architecture_overview.md` (Summary and Cost Model: one sentence), `docs/ui-conventions.md` (working context memory: one sentence).
 
 1. **Domain.** In `src/domain/costing.ts`:
    - `buildCoverage` (line 574) reads no assumptions. Change its parameter type to `CostingCalculationContext`, if the compiler agrees. If it does read an assumption, stop and report.
