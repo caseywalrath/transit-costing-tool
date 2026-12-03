@@ -686,6 +686,59 @@ describe.each(implementations)('repository contract: $name', ({ create }) => {
       expect(loaded.scenarios.find((scenario) => scenario.id === scenarioId)!.gtfsExportSettings).toEqual(settings);
     });
   });
+
+  // Methods that had no contract test before the coverage check in `repositoryContractCoverage.test.ts` (Decision 0094).
+  describe('Single-record writes', () => {
+    it('saveProject and saveScenario replace the stored record and add no second one', async () => {
+      const { snapshot, scenarioId } = fixture();
+      await repository.saveProjectSnapshot(snapshot);
+      const project = { ...snapshot.project, name: 'Renamed project' };
+      await repository.saveProject(project);
+      expect(await repository.listProjects()).toEqual([project]);
+      const scenario = { ...snapshot.scenarios.find((candidate) => candidate.id === scenarioId)!, name: 'Renamed scenario' };
+      await repository.saveScenario(scenario);
+      expect(await repository.listScenarios(project.id)).toEqual([scenario]);
+      expect((await repository.getScenarioRecords(scenarioId))!.scenario).toEqual(scenario);
+    });
+
+    it('commitRouteEdit writes Scenario records and removes the Nodes the write no longer contains', async () => {
+      const { snapshot, scenarioId } = fixture();
+      await repository.saveProjectSnapshot(snapshot);
+      const records = (await repository.getScenarioRecords(scenarioId))!;
+      const route = { ...records.routes[0], name: 'Edited route' };
+      const unusedNode = records.nodes.find((node) => !records.patterns.some((pattern) => pattern.points.some((point) => point.nodeId === node.id)));
+      await repository.commitRouteEdit({ ...records, routes: records.routes.map((candidate) => candidate.id === route.id ? route : candidate), nodes: records.nodes.filter((node) => node !== unusedNode) });
+      const stored = (await repository.getScenarioRecords(scenarioId))!;
+      expect(stored.routes.find((candidate) => candidate.id === route.id)).toEqual(route);
+      expect(stored.nodes).toHaveLength(records.nodes.length - (unusedNode ? 1 : 0));
+    });
+
+    it('saveRuntimeProfile replaces a profile and rejects a profile of a missing Pattern with the same message', async () => {
+      const { snapshot, assignment } = fixture();
+      await repository.saveProjectSnapshot(snapshot);
+      const profile = { ...(await repository.getRuntimeProfile(assignment.runtimeProfileId))!, name: 'Renamed profile' };
+      await repository.saveRuntimeProfile(profile);
+      expect(await repository.getRuntimeProfile(profile.id)).toEqual(profile);
+      const orphan = { ...profile, id: 'orphan-profile', patternId: 'missing-pattern' };
+      await expect(repository.saveRuntimeProfile(orphan)).rejects.toThrow(`Runtime profile ${orphan.id} references a missing pattern`);
+      expect(await repository.getRuntimeProfile(orphan.id)).toBeUndefined();
+    });
+
+    it('replaceGenerationSet stores the set and its Trips, and a second write removes the Trips it no longer contains', async () => {
+      const { snapshot, scenarioId, weekday, trip } = fixture();
+      await repository.saveProjectSnapshot(snapshot);
+      const stamp = '2026-12-03T00:00:00.000Z';
+      const set: TripGenerationSet = { id: 'set-replace', scenarioId, routeId: trip.routeId, serviceDayId: weekday, patternId: trip.patternId, name: 'Replace', firstDeparture: 21600, headwaySeconds: 600, limit: { mode: 'tripCount', tripCount: 2 }, generationRevision: 0, createdAt: stamp, updatedAt: stamp };
+      const generated = (id: string): Trip => ({ ...trip, id, serviceDayId: weekday, provenance: { ...trip.provenance, generationSetId: set.id } });
+      await repository.replaceGenerationSet(set, [generated('generated-1'), generated('generated-2')], []);
+      expect(await repository.getGenerationSet(set.id)).toEqual(set);
+      await repository.replaceGenerationSet({ ...set, generationRevision: 1 }, [generated('generated-1')], []);
+      const ids = (await repository.listTrips(weekday)).map((candidate) => candidate.id);
+      expect(ids).toContain('generated-1');
+      expect(ids).not.toContain('generated-2');
+      expect((await repository.getGenerationSet(set.id))!.generationRevision).toBe(1);
+    });
+  });
 });
 
 describe('Dexie repository: behavior the in-memory repository has no counterpart for', () => {

@@ -102,6 +102,7 @@ Use it to understand terminology, relationships, and expected outputs. Do not co
 - `docs/data-schema.md`: TypeScript entity shapes, IndexedDB tables and indexes, migrations, and backup rules.
 - `docs/ui-conventions.md`: current interaction and layout conventions.
 - `docs/decisions/`: accepted architectural decisions and consequences. Each record has a Status and a Date and names the decisions it supersedes.
+- `docs/decisions/0094-agent-guards.md`: the rules from `AGENTS.md` that are now checks (Bash guard, worker agent, changed-files check, layer import and repository contract tests). See "Agent guards" below.
 - `docs/implementation/`: phase-specific scope, work packages, and acceptance criteria.
 - `docs/implementation/ui-revision-plan.md`: the approved interface revision (Phase UR, Decision 0047), split into one-agent packages UR-0 to UR-12, with mockups and screenshots in `docs/implementation/ui-revision/`.
 - `docs/implementation/automatic-blocking.md`: the automatic blocking plan (Decision 0055), packages AB1 to AB5 for fresh-context implementers, with the approved mock-ups, screenshots, mock-up CSS, and a reference check script in `docs/implementation/automatic-blocking/`.
@@ -134,6 +135,8 @@ PLAYWRIGHT_CHROMIUM_EXECUTABLE=/opt/pw-browsers/chromium pnpm test:ui
 
 Verified on 2026-10-22 in a Claude Code cloud session with `@playwright/test` 1.63.0 and Chromium 141. When the variable is unset, Playwright uses its bundled browser and local behavior is unchanged.
 
+Run the full browser suite at Playwright's default worker count (half the CPUs; 2 in a 4-CPU cloud session). Do not pass `--workers` for a full run: at 4 workers on 4 CPUs, six specs failed under load and passed when rerun at 2 (Decision 0093 closeout, Decision 0094 item 6).
+
 To prove that a new browser spec is not flaky, run it ten times over with eight workers (verified 2026-10-23):
 
 ```bash
@@ -161,11 +164,26 @@ Verified on 2026-10-23 in a Claude Code cloud session (Node 22.22.0, pnpm 10.28.
 - The workflows have run on pull requests #22 to #24, and branch protection on `main` requires the two checks. Reading each CI run stays with the user.
 - `pnpm audit` reports no known vulnerabilities (verified 2026-10-23, after the Vitest 4.1.12 upgrade of review package P18; the five advisories of the Vitest 3 chain are gone).
 
+## Agent guards
+
+Decision 0094. Verified on 2026-12-03 in a Claude Code cloud session (Node 22.23.5):
+
+- `.claude/settings.json` runs `tools/agent-guard/bash-guard.mjs` before every Bash tool call and lists deny rules for the simplest destructive commands. The guard refuses destructive Git and `rm` forms and asks the user about `git push --force-with-lease`, recursive `rm` outside build, test-output and temporary folders, and `find -delete`. The rules and their tests are in `tools/agent-guard/bashGuard.mjs` and `bashGuard.test.mjs`. To see the guard's answer for one command without running it:
+
+  ```bash
+  echo '{"tool_input":{"command":"git reset --hard"}}' | node tools/agent-guard/bash-guard.mjs
+  ```
+
+  It prints a deny or ask decision as JSON, or nothing when it has no objection. A session picks up a change to `.claude/settings.json` when the file existed at session start; otherwise restart the session or open `/hooks`.
+- `.claude/agents/package-worker.md` is the agent for delegated packages: Read, Edit, Write, Glob, Grep and Bash only.
+- `node tools/check-changed-files.mjs [--base <commit>] [--list <file>] <pattern> ...` lists the changed files (uncommitted, plus commits since `<commit>`) that no pattern allows; exit 1 when there is one. `*` stays inside one folder, `**` crosses folders. Example for a package with one source file and its specs: `node tools/check-changed-files.mjs src/ui/listSort.ts 'tests/ui/*.spec.ts'`.
+- `pnpm test` also runs `tools/**/*.test.mjs`.
+
 ## Unit tests that need IndexedDB
 
 `pnpm test` runs in a Node environment with `fake-indexeddb/auto` loaded before every test file (`vitest.config.ts`), so a unit test can open a real Dexie database, run its upgrades, and run `DexieRouteDefinitionRepository`. Verified on 2026-10-22 with `fake-indexeddb` 6.2.6 and Vitest 3.2.7, and again on 2026-10-23 with Vitest 4.1.12 (P18; no change to `vitest.config.ts` or to a test was needed).
 
-- `src/persistence/repositoryContract.test.ts` runs every test against both the in-memory and the Dexie repository. Add each new repository method there. Both repositories return rows in primary-key order, which is random for generated identifiers, so do not assert the order of a repository list that the code did not sort.
+- `src/persistence/repositoryContract.test.ts` runs every test against both the in-memory and the Dexie repository. Add each new repository method there; `src/persistence/repositoryContractCoverage.test.ts` fails when a public method of the Dexie repository is not called in that file (Decision 0094). Both repositories return rows in primary-key order, which is random for generated identifiers, so do not assert the order of a repository list that the code did not sort.
 - `src/persistence/database.test.ts` upgrades seeded databases of Dexie versions 1 to 11 (version 12 is the current one). Use a unique database name per test and delete it afterwards (`Dexie.delete`).
 - `fake-indexeddb` is slow when it overwrites rows that have several indexes. Do not load the full Federal BRT project into a write test; use the trimmed fixture in the contract file, or a browser spec.
 - Line coverage is not part of the scripts. To measure it, install `@vitest/coverage-v8@4.1.12` (the same version as `vitest`) temporarily and do not commit the change (sitting 4D measured `dexieRepository.ts` at 86.54% of lines, from 0%).

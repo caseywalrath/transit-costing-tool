@@ -68,12 +68,14 @@ Recommend the broad structural class (Sonnet) for structural work that Opus judg
 - If integration exposes a UX decision, return it to a UI-design (Sol) package when it requires novel or complex judgment, or to a precisely specified structural (Luna) package when it reuses established UI patterns.
 - The primary agent remains responsible for architecture, integration review, cross-layer consistency, and final verification.
 - Use subagents only when the user requests delegation and the active environment permits it.
+- In Claude Code, run each delegated package as the `package-worker` agent (`.claude/agents/package-worker.md`, Decision 0094). It has no tools for starting agents, messaging sessions or using connectors.
+- Before committing a delegated package, run `node tools/check-changed-files.mjs` with the card's file list (`--base <commit>` when the package has its own commits). Add each file outside the list to the plan with the reason, or revert it.
 
 ## Change Safety
 
 - Preserve unrelated user changes.
 - Use the agent's file-edit tool (`apply_patch` in Codex) for source and documentation edits. Do not use shell redirection or bulk `sed` on source files.
-- Do not run destructive Git or filesystem commands without explicit authorization.
+- Do not run destructive Git or filesystem commands without explicit authorization. In Claude Code, the Bash guard (`tools/agent-guard/`, Decision 0094) refuses the most damaging forms or asks the user to approve them. When it refuses a command, stop and ask the user. Do not rewrite the command to get past the guard.
 - Do not invent environment workarounds. Add environment-specific commands to `codex.md` only after verifying them in this repository.
 - Do not commit, push, publish, or create a pull request unless requested or clearly included in the current task.
 
@@ -89,5 +91,7 @@ Scale verification to the change:
 Do not run the full browser suite for every package. Run it at the closeout of a phased plan, and in any package that changes shared components, app startup, or persistence across areas. Run the full unit suite once at the end of every package that changes code; it is fast. While working, run only the test file being written, and report only summaries and failures. In the commit's `Verified:` lines, name what was skipped and why.
 
 Never cut: typechecking; existing tests for persistence, migrations and backups when those change; existing tests that prove unchanged behavior stays unchanged; the closeout's full run.
+
+Some architecture rules are tests, so `pnpm test` fails when they break (Decision 0094): the layer import rules (`src/layerImports.test.ts`, `src/ui/importGraph.test.ts`) and the repository contract coverage (`src/persistence/repositoryContractCoverage.test.ts`). Fix the code, not the test's lists.
 
 Use repository scripts once they exist. Do not assume commands from another project apply here.
