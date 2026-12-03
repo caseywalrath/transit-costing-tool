@@ -269,4 +269,4 @@ Each package appends: date, package, commit hash, test summary lines, problems, 
   - DR3 `6a95f12` (Sonnet): 2618 tests; full browser suite showed 7 DR3 and 2 DR1 spec failures, fixed by scoping locators to the list group and choosing Blocked; reruns 49 passed.
   - DR5a `491337d` (Haiku): 2633 tests; Opus renamed the Costing source to `listRouteDirections` (Compare's sources already had a scenario-wide `listDirections`).
   - DR5b `7ca96e6` (Sonnet): new spec passes; G-DR5b screenshots sent.
-  - DRX: see the closeout.
+  - DRX `790b69d`, `238e9a5`: see the closeout. Final run on `238e9a5`: 2634 unit tests; full browser suite 451 passed, 3 skipped, 0 failed.
