@@ -300,6 +300,8 @@ export interface CostingContextSources {
   listBlockingBlocks(blockingScenarioId: string): Promise<BlockingBlock[]>;
   /** Route names for the implied-service check (Decision 0062). Optional: without it Routes are shown by ID order without names. */
   listRoutes?(scenarioId: string): Promise<import('../domain/types').Route[]>;
+  /** The directions of one Route (Decision 0093 item 5.1), which name its loops in the Vehicle requirement. Optional: without it loops are named "Loop {n}". */
+  listRouteDirections?(routeId: string): Promise<RouteDirection[]>;
 }
 
 /** Read source contract needed to assemble a calculation without persisting derived costs. */

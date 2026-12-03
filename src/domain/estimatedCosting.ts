@@ -15,7 +15,7 @@ import {
 import { sortRouteResults, type CostingRouteDayResult, type CostingRouteResult } from './routeCosting';
 import { sortServiceDays } from './serviceDays';
 import { tripRunTimeSeconds } from './trips';
-import type { CostingAssumptions, CostingEstimateFactors, CostingFactorPair, Route, RouteEstimateFactors, RoutePattern, Scenario, ServiceDayDefinition, Trip, TripProfile, TripProfileEstimateFactors } from './types';
+import type { CostingAssumptions, CostingEstimateFactors, CostingFactorPair, Route, RouteDirection, RouteEstimateFactors, RoutePattern, Scenario, ServiceDayDefinition, Trip, TripProfile, TripProfileEstimateFactors } from './types';
 
 /**
  * Estimated cost basis (Decision 0051): Revenue Hours and Platform Hours estimated from the running hours of a Trip Profile's Trips and
@@ -235,6 +235,26 @@ export interface ImpliedRouteService {
   layoverFraction?: number;
   /** Where `layoverFraction` came from, when the caller gives a source. */
   layoverSource?: RouteFactorSource;
+  /** Decision 0093 item 5.2: the cycles of the Route on the day. Out-and-back first, then the loops. Never empty. */
+  cycles: ImpliedCycle[];
+}
+
+/**
+ * One cycle of a Route on one service day (Decision 0093 item 5.2). Each loop direction is its own cycle; the other directions together
+ * form one out-and-back cycle. Derived and never stored.
+ */
+export interface ImpliedCycle {
+  kind: 'loop' | 'outAndBack';
+  /** The `directionKey`s of the directions in the cycle. */
+  directionKeys: string[];
+  /** A loop's direction name, else "Loop {n}" by its order among the loops; "Out and back" for the out-and-back cycle. */
+  label: string;
+  /** The mean run of a loop, or the sum of the mean runs of the out-and-back directions (Decision 0093 item 5.3). */
+  runSeconds: number;
+  /** A loop's median headway, or the out-and-back directions' headway when they all share one. Omitted otherwise. */
+  headwaySeconds?: number;
+  /** The running hours of the Trips of the cycle's directions on the day. */
+  runningHours: number;
 }
 
 /** A layover for every Route, or one per Route with its source (Decision 0077). */
@@ -247,36 +267,87 @@ function median(values: number[]): number | undefined {
   return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
 }
 
+/** Decision 0093 item 5.1. A Pattern is a loop when its first and last points (by sequence) are at the same Node. */
+function patternIsLoop(pattern: RoutePattern | undefined): boolean {
+  if (!pattern || pattern.points.length === 0) return false;
+  const points = [...pattern.points].sort((left, right) => left.sequence - right.sequence);
+  return points[0].nodeId === points[points.length - 1].nodeId;
+}
+
+/**
+ * Decision 0093 items 5.2 and 5.3: the cycles of one Route on one day. Each loop direction is its own cycle, in the order given; the other
+ * directions together form one out-and-back cycle, which comes first. `names` supplies the loops' direction names.
+ */
+function impliedCycles(directions: ImpliedDirectionService[], isLoop: (directionKey: string) => boolean, names: RouteDirection[]): ImpliedCycle[] {
+  const hoursOf = (direction: ImpliedDirectionService) => (direction.meanRunSeconds * direction.tripCount) / 3600;
+  const cycles: ImpliedCycle[] = [];
+  const outAndBack = directions.filter((direction) => !isLoop(direction.directionKey));
+  if (outAndBack.length) {
+    const headways = outAndBack.map((direction) => direction.headwaySeconds);
+    const shared = headways.every((headway) => headway !== undefined && headway === headways[0]) ? headways[0] : undefined;
+    cycles.push({
+      kind: 'outAndBack',
+      directionKeys: outAndBack.map((direction) => direction.directionKey),
+      label: 'Out and back',
+      runSeconds: outAndBack.reduce((sum, direction) => sum + direction.meanRunSeconds, 0),
+      ...(shared !== undefined ? { headwaySeconds: shared } : {}),
+      runningHours: outAndBack.reduce((sum, direction) => sum + hoursOf(direction), 0),
+    });
+  }
+  directions.filter((direction) => isLoop(direction.directionKey)).forEach((direction, index) => {
+    const name = names.find((item) => item.id === direction.directionKey)?.name?.trim();
+    cycles.push({
+      kind: 'loop',
+      directionKeys: [direction.directionKey],
+      label: name || `Loop ${index + 1}`,
+      runSeconds: direction.meanRunSeconds,
+      ...(direction.headwaySeconds !== undefined ? { headwaySeconds: direction.headwaySeconds } : {}),
+      runningHours: hoursOf(direction),
+    });
+  });
+  return cycles;
+}
+
 /**
  * The cycle and vehicles a layover factor implies for the Trips of one service day, per Route (Decision 0062). Trips without a usable run
- * time are left out. Directions are listed in order of their key; Routes in order of name, then ID.
+ * time are left out. Directions are listed in order of their key; Routes in order of name, then ID. Decision 0093 item 5: each Route's
+ * `cycles` split its directions into loops and one out-and-back cycle, named from `directions`.
  */
 export function deriveImpliedService(
   trips: Trip[],
   patterns: RoutePattern[],
   layover: ImpliedLayover,
   routes: Route[] = [],
+  directions: RouteDirection[] = [],
 ): ImpliedRouteService[] {
   const usable = (fraction: number | undefined) => fraction !== undefined && Number.isFinite(fraction) && fraction >= 0 && fraction < 1 ? fraction : undefined;
   const layoverOf = (routeId: string) => typeof layover === 'function' ? layover(routeId) : { fraction: layover };
   const patternById = new Map(patterns.map((pattern) => [pattern.id, pattern]));
   const routeName = new Map(routes.map((route) => [route.id, route.name]));
   const byRoute = new Map<string, Map<string, { runs: number[]; departures: number[] }>>();
+  // Decision 0093 item 5.1: the directions of each Route that hold a Pattern which is not a loop. Every Trip of the day counts here, so a
+  // Trip without a usable run time still decides the direction it belongs to.
+  const notLoop = new Map<string, Set<string>>();
   for (const trip of trips) {
-    const run = tripRunTimeSeconds(trip);
-    if (run === undefined) continue;
     const pattern = patternById.get(trip.patternId);
     const directionKey = pattern?.directionId ?? trip.patternId;
-    const directions = byRoute.get(trip.routeId) ?? new Map();
-    byRoute.set(trip.routeId, directions);
-    const direction = directions.get(directionKey) ?? { runs: [], departures: [] };
-    directions.set(directionKey, direction);
+    if (!patternIsLoop(pattern)) {
+      const keys = notLoop.get(trip.routeId) ?? new Set<string>();
+      notLoop.set(trip.routeId, keys);
+      keys.add(directionKey);
+    }
+    const run = tripRunTimeSeconds(trip);
+    if (run === undefined) continue;
+    const routeDirections = byRoute.get(trip.routeId) ?? new Map();
+    byRoute.set(trip.routeId, routeDirections);
+    const direction = routeDirections.get(directionKey) ?? { runs: [], departures: [] };
+    routeDirections.set(directionKey, direction);
     direction.runs.push(run);
     direction.departures.push([...trip.stopTimes].sort((left, right) => left.sequence - right.sequence)[0].time);
   }
   return [...byRoute.entries()]
-    .map(([routeId, directions]): ImpliedRouteService => {
-      const listed = [...directions.entries()].sort(([left], [right]) => left.localeCompare(right)).map(([directionKey, value]): ImpliedDirectionService => {
+    .map(([routeId, routeDirections]): ImpliedRouteService => {
+      const listed = [...routeDirections.entries()].sort(([left], [right]) => left.localeCompare(right)).map(([directionKey, value]): ImpliedDirectionService => {
         const departures = [...value.departures].sort((left, right) => left - right);
         const gaps = departures.slice(1).map((time, index) => time - departures[index]).filter((gap) => gap > 0);
         const headwaySeconds = median(gaps);
@@ -287,7 +358,11 @@ export function deriveImpliedService(
       });
       const roundTripRunSeconds = listed.reduce((sum, direction) => sum + direction.meanRunSeconds, 0);
       const runningHours = listed.reduce((sum, direction) => sum + direction.meanRunSeconds * direction.tripCount, 0) / 3600;
-      const route: ImpliedRouteService = { routeId, ...(routeName.has(routeId) ? { routeName: routeName.get(routeId) } : {}), directions: listed, roundTripRunSeconds, runningHours };
+      const routeNotLoop = notLoop.get(routeId);
+      const route: ImpliedRouteService = {
+        routeId, ...(routeName.has(routeId) ? { routeName: routeName.get(routeId) } : {}), directions: listed, roundTripRunSeconds, runningHours,
+        cycles: impliedCycles(listed, (directionKey) => !routeNotLoop?.has(directionKey), directions),
+      };
       const chosen = layoverOf(routeId);
       if (chosen.source !== undefined) route.layoverSource = chosen.source;
       const usableLayover = usable(chosen.fraction);
@@ -302,8 +377,11 @@ export function deriveImpliedService(
     .sort((left, right) => (left.routeName ?? '').localeCompare(right.routeName ?? '') || left.routeId.localeCompare(right.routeId));
 }
 
-/** `patterns` and `routes` are optional; without patterns, `impliedService` is not derived. */
-export interface EstimatedCostingContext { scenario: Scenario; serviceDays: ServiceDayDefinition[]; tripProfile: TripProfile; trips: Trip[]; patterns?: RoutePattern[]; routes?: Route[] }
+/**
+ * `patterns` and `routes` are optional; without patterns, `impliedService` is not derived. `directions` (Decision 0093 item 5.1) only names
+ * the loops of `impliedService`; the cycles themselves do not need it.
+ */
+export interface EstimatedCostingContext { scenario: Scenario; serviceDays: ServiceDayDefinition[]; tripProfile: TripProfile; trips: Trip[]; patterns?: RoutePattern[]; routes?: Route[]; directions?: RouteDirection[] }
 export interface EstimatedCostingInput extends EstimatedCostingContext { assumptions: CostingAssumptionsInput }
 
 export interface EstimatedCostingDailyResult {
@@ -486,7 +564,7 @@ export function calculateEstimatedCosting(input: EstimatedCostingInput): Estimat
         // Decision 0077: each Route's implied service uses that Route's resolved layover, as its cost row does.
         const resolved = routeRows.find((route) => route.routeId === routeId)?.days[index]?.factors;
         return resolved ? { fraction: resolved.layoverFraction, source: resolved.layoverSource } : { fraction: factors.layoverFraction, source: factors.layoverSource };
-      }, input.routes) } : {}),
+      }, input.routes, input.directions) } : {}),
       yearCosts: [],
     };
     // Decision 0077 item 3.5: a day where no Route factor applies keeps the Trip Profile computation unchanged. Otherwise the day is the sum of its Route rows.

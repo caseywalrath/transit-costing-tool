@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { summarizeBlock } from '../domain/blocking';
 import { metadata } from '../domain/ids';
-import type { BlockingBlock, BlockingScenario, RoutePattern, Scenario, ServiceDayDefinition, Trip, TripProfile } from '../domain/types';
+import type { BlockingBlock, BlockingScenario, Route, RouteDirection, RoutePattern, Scenario, ServiceDayDefinition, Trip, TripProfile } from '../domain/types';
 import { InMemoryBlockingRepository } from '../persistence/blockingRepository';
 import { BlockingApplicationService } from './blockingService';
 import { createCostingContextQueries } from './costingContext';
@@ -80,6 +80,21 @@ describe('Estimated costing context', () => {
     expect(await queries.getEstimatedCostingContext('s1', 'missing')).toBeUndefined();
     expect(await queries.getEstimatedCostingContext('none', 's1-plan-a')).toBeUndefined();
     expect(reads.listTrips).toBe(0);
+  });
+
+  it('reads the directions of each Route once, so each loop can be named (Decision 0093 item 5.1)', async () => {
+    const { sources } = world();
+    const routes: Route[] = [{ id: 's1-route', scenarioId: 's1', name: 'Loop route', ...stamp }, { id: 's1-other', scenarioId: 's1', name: 'Other', ...stamp }];
+    const direction: RouteDirection = { id: 's1-clockwise', scenarioId: 's1', routeId: 's1-route', name: 'Clockwise', sequence: 0, columns: [], ...stamp };
+    const read: string[] = [];
+    const withDirections = createCostingContextQueries({ ...sources, listRoutes: async () => routes, listRouteDirections: async (routeId) => { read.push(routeId); return routeId === 's1-route' ? [direction] : []; } });
+    const context = (await withDirections.getEstimatedCostingContext('s1', 's1-plan-b'))!;
+    expect(read.sort()).toEqual(['s1-other', 's1-route']);
+    expect(context.directions).toEqual([direction]);
+    expect(context.routes).toEqual(routes);
+    // Without a directions source the context still builds, with no directions.
+    const withoutDirections = await createCostingContextQueries({ ...sources, listRoutes: async () => routes }).getEstimatedCostingContext('s1', 's1-plan-b');
+    expect(withoutDirections?.directions).toEqual([]);
   });
 });
 

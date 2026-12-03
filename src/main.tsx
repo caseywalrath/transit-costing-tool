@@ -83,6 +83,7 @@ async function start() {
     listPatterns: listScenarioPatterns,
     listBlockingBlocks: (id) => blocking.listBlockingBlocks(id),
     listRoutes: (id) => repository.db.routes.where('scenarioId').equals(id).toArray(),
+    listRouteDirections: (routeId) => repository.listDirections(routeId),
   }), repository, undefined, saveStatus);
 
   // The Compare tab (Decision 0091). It only reads: the sources are Costing's own, plus the Routes' directions and the saved assumptions.
@@ -99,6 +100,7 @@ async function start() {
     listBlockingBlocks: (id: string) => blocking.listBlockingBlocks(id),
     listRoutes: (id: string) => repository.db.routes.where('scenarioId').equals(id).toArray(),
     listDirections: (id: string) => repository.db.directions.where('scenarioId').equals(id).toArray(),
+    listRouteDirections: (routeId: string) => repository.listDirections(routeId),
     getCostingAssumptions: (id: string) => repository.getCostingAssumptions(id),
   };
   const compareCore = new CompareService(compareSources, compareStamp.stamp);
