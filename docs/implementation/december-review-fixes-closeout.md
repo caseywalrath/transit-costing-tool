@@ -47,6 +47,11 @@ The first version of fix 1 resolved a provisional Estimated basis before the Blo
 
 - Sub-agents used `sed` (DR1, no content change), shell heredocs and Python (DR3) for some file writes, against `AGENTS.md`. Opus used a Python one-liner once to update four test expectations (DRX). All of those diffs were reviewed.
 - Two sub-agents stopped correctly at file-list gaps (DR1 `ports.ts`, DR3 spec files). The plan should have listed the browser specs that count menu radios.
+- Lessons recorded after the run (2026-12-03):
+  - `AGENTS.md`: timing-dependent screen logic is not structural-class work; a code review follows each high-risk package; the full browser suite runs for changed defaults and shared menus.
+  - `codex.md`: plan-writing rules (reproduce first, dependent tests found by search, shared names, high-risk packages) and the list of load-sensitive specs.
+  - Decision 0094: the rules that became checks.
+  - The editing rule (no shell writes to source files) is unchanged and waits for the user's choice between a hook and a reworded rule.
 
 ## Hand-offs
 

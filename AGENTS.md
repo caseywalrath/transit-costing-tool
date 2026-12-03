@@ -55,6 +55,10 @@ The structural class must not make visual design, layout, interaction, accessibi
 
 Recommend the broad structural class (Sonnet) for structural work that Opus judges too broad for the structural class: several interacting rules in one package, or UI wiring from approved mock-ups that needs judgment within those mock-ups. The plan names each such package for user approval (GTFS plan, gate G-I7). The same limits apply as to the structural class: it does not invent a visual or interaction system.
 
+### Timing-dependent screen logic
+
+Code that decides what a screen shows from what has loaded and when is not structural-class work, however small the diff. An example is the default cost basis in `App.tsx`: Decision 0093 item 1 drew three code-review findings and a regression. Recommend the broad structural class (Sonnet) at least, and Opus when the package also needs a design decision. The decision record states each step's trigger and what must have loaded before it runs. A plain-language rule such as "changes outside Costing" is not enough.
+
 ### UI/UX model recommendations
 
 - Recommend the UI-design class (Sol) for novel, complex, interaction-heavy, or visually distinctive UI work requiring design, usability, accessibility, or layout judgment.
@@ -70,6 +74,7 @@ Recommend the broad structural class (Sonnet) for structural work that Opus judg
 - Use subagents only when the user requests delegation and the active environment permits it.
 - In Claude Code, run each delegated package as the `package-worker` agent (`.claude/agents/package-worker.md`, Decision 0094). It has no tools for starting agents, messaging sessions or using connectors.
 - Before committing a delegated package, run `node tools/check-changed-files.mjs` with the card's file list (`--base <commit>` when the package has its own commits). Add each file outside the list to the plan with the reason, or revert it.
+- Run a code review (the `code-review` skill at high effort, or the agent's equivalent) right after each package the plan marks high-risk, before a later package builds on it. The closeout review still runs. `codex.md` ("Work Packages and Model Recommendations") defines high-risk.
 
 ## Change Safety
 
@@ -88,7 +93,7 @@ Scale verification to the change:
 - UI behavior: run typechecking, relevant UI tests, a production build, and visual inspection.
 - Data migration or export: test a round trip and validate schema versions.
 
-Do not run the full browser suite for every package. Run it at the closeout of a phased plan, and in any package that changes shared components, app startup, or persistence across areas. Run the full unit suite once at the end of every package that changes code; it is fast. While working, run only the test file being written, and report only summaries and failures. In the commit's `Verified:` lines, name what was skipped and why.
+Do not run the full browser suite for every package. Run it at the closeout of a phased plan, and in any package that changes shared components, app startup, a default the app chooses, the items of a shared menu, or persistence across areas. Run the full unit suite once at the end of every package that changes code; it is fast. While working, run only the test file being written, and report only summaries and failures. In the commit's `Verified:` lines, name what was skipped and why.
 
 Never cut: typechecking; existing tests for persistence, migrations and backups when those change; existing tests that prove unchanged behavior stays unchanged; the closeout's full run.
 

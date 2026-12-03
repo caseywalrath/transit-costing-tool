@@ -71,6 +71,13 @@ Packages are classified by capability class, as `AGENTS.md` states. The model na
 - The primary agent remains responsible for architecture, integration, cross-layer consistency, and final verification.
 - Every phased plan includes a "Verification per package" table with Run, Skip and Do-not-cut columns. The planning agent fills it by checking which files and screens each package touches and naming the browser specs in `tests/ui/` that cover them, following `AGENTS.md` (Verification). Be conservative: when unsure whether a spec covers touched code, include it. The full browser suite goes in the closeout package.
 
+Plan-writing rules from the Decision 0093 run (2026-12-03):
+
+- **Reproduce first.** Before writing a diagnosis into a plan, reproduce the problem: run the existing spec or a scratch one. The first diagnosis of the Runtimes Pattern field (DR2) was wrong, and the existing spec showed it.
+- **Dependent tests, found by search.** Each package card lists the unit tests and browser specs that rely on what the package changes: a default, a menu's items, a label, a count of controls. Find them by searching `src/` and `tests/` for the selectors, visible text and functions the package changes, not by file names. DR1 and DR3 did not list the specs that relied on the old default cost basis or counted the menu's items: two sub-agents stopped at the gap, and two more specs failed only in the full run.
+- **Shared names.** Before a package adds a method or field to an interface with more than one implementation or caller (a port, a context source), search for the name in all of them. DR5a's `listDirections` collided with Compare's method of the same name and signature; TypeScript accepted it.
+- **High-risk packages.** The package table marks a package high-risk when it changes a default the app chooses, app startup, a shared menu or component, timing-dependent screen logic (`AGENTS.md`), or persistence across areas. A high-risk package runs the full browser suite in its own verification and gets a code review before the next package starts.
+
 Older plans may contain Terra assignments from when that model was available. Treat those as historical recommendations; do not use Terra for new work.
 
 Model recommendations are presented to the user between packages. They do not authorize automatic task creation, delegation, or continuation.
@@ -136,6 +143,8 @@ PLAYWRIGHT_CHROMIUM_EXECUTABLE=/opt/pw-browsers/chromium pnpm test:ui
 Verified on 2026-10-22 in a Claude Code cloud session with `@playwright/test` 1.63.0 and Chromium 141. When the variable is unset, Playwright uses its bundled browser and local behavior is unchanged.
 
 Run the full browser suite at Playwright's default worker count (half the CPUs; 2 in a 4-CPU cloud session). Do not pass `--workers` for a full run: at 4 workers on 4 CPUs, six specs failed under load and passed when rerun at 2 (Decision 0093 closeout, Decision 0094 item 6).
+
+Specs known to fail under load and pass on rerun (recorded 2026-12-03): `moved-row-marker`, `onboarding`, `pattern-change-undo`, `project-context-menu`, two tests in `recalculation-capacity`, and the two golden-project tests in `segment-runtime-fill`. When one of these fails in a full run, rerun that spec alone at the default worker count. A pass on rerun is load; a second failure is a fault. Treat a failure in any other spec as a fault until a rerun shows otherwise, and add a spec to this list only after it has failed under load and passed alone.
 
 To prove that a new browser spec is not flaky, run it ten times over with eight workers (verified 2026-10-23):
 
