@@ -154,3 +154,60 @@ describe('Decision 0093 item 1: remembered cost basis', () => {
     expect(resolveCostBasisKind(undefined, '', false)).toBe('estimated');
   });
 });
+
+// Decision 0093 item 3: the list sort choice and the recent-use times.
+describe('Decision 0093 item 3: list sort preferences', () => {
+  const fakeStorage = () => ({ items: new Map<string, string>(), getItem(key: string) { return this.items.get(key) ?? null; }, setItem(key: string, value: string) { this.items.set(key, value); } });
+
+  it('reads Name for every kind when nothing, a bad value, or an unknown mode is stored', async () => {
+    const { readListSort } = await import('./preferences');
+    const allName = { project: 'name', scenario: 'name', tripProfile: 'name', blockingScenario: 'name' };
+    expect(readListSort(store(null))).toEqual(allName);
+    expect(readListSort(store('[1]'))).toEqual(allName);
+    expect(readListSort(store('{broken'))).toEqual(allName);
+    expect(readListSort(store('{"project":"edited","scenario":5}'))).toEqual(allName);
+    expect(readListSort(store('{"scenario":"recent","tripProfile":"recent"}'))).toEqual({ ...allName, scenario: 'recent', tripProfile: 'recent' });
+  });
+
+  it('writes one kind without changing the others, and survives a storage that throws', async () => {
+    const { writeListSort, readListSort, LIST_SORT_KEY } = await import('./preferences');
+    const fake = fakeStorage();
+    vi.stubGlobal('localStorage', fake);
+    try {
+      writeListSort('project', 'recent');
+      writeListSort('scenario', 'recent');
+      writeListSort('project', 'name');
+      expect(readListSort(fake)).toEqual({ project: 'name', scenario: 'recent', tripProfile: 'name', blockingScenario: 'name' });
+      expect(fake.items.has(LIST_SORT_KEY)).toBe(true);
+      vi.stubGlobal('localStorage', { getItem: () => { throw new Error('blocked'); }, setItem() { throw new Error('blocked'); } });
+      expect(() => writeListSort('project', 'recent')).not.toThrow();
+    } finally { vi.unstubAllGlobals(); }
+  });
+
+  it('reads no use times from a bad value and drops entries that are not dates', async () => {
+    const { readRecentUse } = await import('./preferences');
+    expect(readRecentUse(store(null))).toEqual({});
+    expect(readRecentUse(store('[]'))).toEqual({});
+    expect(readRecentUse(store('{"a":"2026-12-01T00:00:00.000Z","b":"never","c":5}'))).toEqual({ a: '2026-12-01T00:00:00.000Z' });
+  });
+
+  it('records a use time, ignores an empty ID, and keeps the 300 newest entries', async () => {
+    const { recordRecentUse, readRecentUse, RECENT_USE_LIMIT } = await import('./preferences');
+    const fake = fakeStorage();
+    vi.stubGlobal('localStorage', fake);
+    try {
+      recordRecentUse('', new Date('2026-12-01T00:00:00Z'));
+      expect(readRecentUse(fake)).toEqual({});
+      expect(RECENT_USE_LIMIT).toBe(300);
+      for (let index = 0; index < 305; index += 1) recordRecentUse(`item-${index}`, new Date(Date.UTC(2026, 11, 1, 0, 0, index)));
+      const stored = readRecentUse(fake);
+      expect(Object.keys(stored)).toHaveLength(300);
+      expect(stored['item-304']).toBe('2026-12-01T00:05:04.000Z');
+      expect(stored['item-5']).toBeDefined();
+      expect(stored['item-4']).toBeUndefined();
+      recordRecentUse('item-0', new Date('2026-12-02T00:00:00Z'));
+      expect(readRecentUse(fake)['item-0']).toBe('2026-12-02T00:00:00.000Z');
+      expect(Object.keys(readRecentUse(fake))).toHaveLength(300);
+    } finally { vi.unstubAllGlobals(); }
+  });
+});

@@ -10,6 +10,7 @@ import { patternShortName } from '../../application/shortNames';
 import { userFacingError } from '../errorMessages';
 import { staleTripNotice, staleTripNoticeText, type StaleTripNotice } from '../staleTripReasons';
 import { readStoredRecord, storedText, storedTextMap } from '../preferences';
+import { sortByGroup, sortListItems, useListSort, useRecentUse } from '../listSort';
 import { singleFlight } from '../singleFlight';
 import { type RouteDefinitionApplication, type ScenarioRecords } from '../../application/routeDefinitionService';
 import { TripShiftStalePreviewError, type TripBlockImpact, type TripGenerationApplication } from '../../application/tripGenerationService';
@@ -853,8 +854,13 @@ export function TripsWorkspace({ service, tripService, plannedFrequencyService, 
   ];
   const tripProfiles = records.tripProfiles ?? [];
   const selectedTripProfile = tripProfiles.find((profile) => profile.id === tripProfileId);
+  // Decision 0093 item 3: both lists are sorted by the device's choice for their kind, shared with every other menu of that kind.
+  const recentUse = useRecentUse();
+  const [tripProfileSort, setTripProfileSort] = useListSort('tripProfile');
+  const [blockingScenarioSort, setBlockingScenarioSort] = useListSort('blockingScenario');
   const tripProfileMenu: MenuGroup[] = [
-    { label: 'Profiles', items: tripProfiles.map((profile) => ({ id: profile.id, label: profile.name, checked: profile.id === tripProfileId, disabled: tripProfileBusy, onSelect: () => requestShiftAndDraftScopeChange(() => onTripProfileChange(profile.id)) })) },
+    sortByGroup(tripProfileSort, setTripProfileSort),
+    { label: 'Profiles', items: sortListItems(tripProfiles, tripProfileSort, (profile) => profile.name, (profile) => profile.id, recentUse).map((profile) => ({ id: profile.id, label: profile.name, checked: profile.id === tripProfileId, disabled: tripProfileBusy, onSelect: () => requestShiftAndDraftScopeChange(() => onTripProfileChange(profile.id)) })) },
     { items: [
       { id: 'new', label: 'New trip profile…', disabled: tripProfileBusy, onSelect: () => requestShiftAndDraftScopeChange(onTripProfileCreate) },
       { id: 'rename', label: 'Rename profile…', disabled: !tripProfileId || tripProfileBusy, onSelect: onTripProfileRename },
@@ -862,9 +868,9 @@ export function TripsWorkspace({ service, tripService, plannedFrequencyService, 
       { id: 'delete', label: 'Delete profile…', destructive: true, disabled: !tripProfileId || tripProfileBusy, onSelect: onTripProfileDelete },
     ] },
   ];
-  const tripBlockingScenarioMenu: MenuGroup[] = [{ label: 'Blocking scenarios', items: [
+  const tripBlockingScenarioMenu: MenuGroup[] = [sortByGroup(blockingScenarioSort, setBlockingScenarioSort), { label: 'Blocking scenarios', items: [
     ...(!blockingScenarios.length || !tripBlockingScenarioId ? [{ id: 'none', label: 'No blocking scenario', checked: true, disabled: tripProfileBusy, onSelect: () => requestShiftScopeChange(() => setTripBlockingScenarioId('')) }] : []),
-    ...blockingScenarios.map((scenario) => ({ id: scenario.id, label: scenario.name, checked: scenario.id === tripBlockingScenarioId, disabled: tripProfileBusy, onSelect: () => requestShiftScopeChange(() => setTripBlockingScenarioId(scenario.id)) })),
+    ...sortListItems(blockingScenarios, blockingScenarioSort, (scenario) => scenario.name, (scenario) => scenario.id, recentUse).map((scenario) => ({ id: scenario.id, label: scenario.name, checked: scenario.id === tripBlockingScenarioId, disabled: tripProfileBusy, onSelect: () => requestShiftScopeChange(() => setTripBlockingScenarioId(scenario.id)) })),
   ] }, { items: [blockingScenarioCommands.items.create, blockingScenarioCommands.items.duplicate, blockingScenarioCommands.items.rename, blockingScenarioCommands.items.remove] }];
   const viewMenu: MenuGroup[] = [{ items: [
     { id: 'show-runtime-bands', label: 'Show runtime bands', checked: showRuntimeBands, kind: 'checkbox', onSelect: () => toggleViewOption('showRuntimeBands') },

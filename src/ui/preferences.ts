@@ -179,3 +179,38 @@ export function readWorkingContext(storage?: StorageReader): WorkingContext {
 export function writeWorkingContext(context: WorkingContext) {
   try { localStorage.setItem(WORKING_CONTEXT_KEY, JSON.stringify(context)); } catch { /* Storage is a convenience only. */ }
 }
+
+// List sorting (Decision 0093 item 3): per-device convenience state, never Scenario data and never in backups.
+export type ListKind = 'project' | 'scenario' | 'tripProfile' | 'blockingScenario';
+export type ListSortMode = 'name' | 'recent';
+export const LIST_KINDS: readonly ListKind[] = ['project', 'scenario', 'tripProfile', 'blockingScenario'];
+/** Decision 0093 item 3.4: one sort choice per list kind, shared by every menu that lists that kind. */
+export const LIST_SORT_KEY = 'transit-costing-tool.list-sort.v1';
+/** Decision 0093 item 3.3: the time this device last made an item the working item, by item ID. */
+export const RECENT_USE_KEY = 'transit-costing-tool.recent-use.v1';
+export const RECENT_USE_LIMIT = 300;
+
+/** The stored sort choice for every list kind. A missing or unknown value is `name`. */
+export function readListSort(storage?: StorageReader): Record<ListKind, ListSortMode> {
+  const stored = readStoredRecord(LIST_SORT_KEY, storage);
+  return { project: stored.project === 'recent' ? 'recent' : 'name', scenario: stored.scenario === 'recent' ? 'recent' : 'name', tripProfile: stored.tripProfile === 'recent' ? 'recent' : 'name', blockingScenario: stored.blockingScenario === 'recent' ? 'recent' : 'name' };
+}
+export function writeListSort(kind: ListKind, mode: ListSortMode) {
+  try { localStorage.setItem(LIST_SORT_KEY, JSON.stringify({ ...readListSort(), [kind]: mode })); } catch { /* Storage is a convenience only. */ }
+}
+
+/** The stored use times. An entry whose time is not a valid date string is dropped. */
+export function readRecentUse(storage?: StorageReader): Record<string, string> {
+  const stored = readStoredRecord(RECENT_USE_KEY, storage);
+  const entries = Object.entries(stored).filter((entry): entry is [string, string] => typeof entry[1] === 'string' && !Number.isNaN(Date.parse(entry[1])));
+  return Object.fromEntries(entries);
+}
+/** Marks `id` as used at `now` and keeps the 300 newest entries. */
+export function recordRecentUse(id: string, now: Date = new Date()) {
+  if (!id) return;
+  try {
+    const next = { ...readRecentUse(), [id]: now.toISOString() };
+    const newest = Object.entries(next).sort((a, b) => Date.parse(b[1]) - Date.parse(a[1]) || (a[0] < b[0] ? -1 : 1)).slice(0, RECENT_USE_LIMIT);
+    localStorage.setItem(RECENT_USE_KEY, JSON.stringify(Object.fromEntries(newest)));
+  } catch { /* Storage is a convenience only. */ }
+}

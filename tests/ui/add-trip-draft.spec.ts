@@ -31,7 +31,9 @@ const scopeChanges: Array<{ name: string; change: (page: Page) => Promise<void>;
     name: 'Trip Profile',
     change: async (page) => {
       await profileMenuButton(page).click();
-      await page.getByRole('menu', { name: 'Trip profile' }).getByRole('menuitemradio', { checked: false }).first().click();
+      // Decision 0093 item 3: choose within the Profiles group; the menu also starts with a "Sort by" group.
+      const profiles = page.getByRole('menu', { name: 'Trip profile' }).locator('.action-menu-group', { has: page.locator('.action-menu-label', { hasText: 'Profiles' }) });
+      await profiles.getByRole('menuitemradio', { checked: false }).first().click();
     },
     unchanged: (page) => profileMenuButton(page).textContent(),
   },

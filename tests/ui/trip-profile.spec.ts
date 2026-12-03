@@ -28,7 +28,8 @@ test('places Trip profile selection and lifecycle actions in the Trips header me
   await expect(profileButton).toHaveAttribute('aria-expanded', 'false');
   await profileButton.click();
   const menu = page.getByRole('menu', { name: 'Trip profile' });
-  await expect(menu.getByRole('menuitemradio', { checked: true })).toHaveCount(1);
+  // Decision 0093 item 3: count the checked profile within the Profiles group, not the checked sort item.
+  await expect(menu.locator('.action-menu-group', { has: page.locator('.action-menu-label', { hasText: 'Profiles' }) }).getByRole('menuitemradio', { checked: true })).toHaveCount(1);
   await menu.getByRole('menuitem', { name: 'Copy profile…' }).click();
   await expect(page.getByRole('heading', { name: 'Copy trip profile' })).toBeVisible();
   await page.locator('#dialog-name').fill('Alternative');

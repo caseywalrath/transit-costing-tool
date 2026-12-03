@@ -99,12 +99,13 @@ test('the status line reads "Saving locally…" while a write waits', async ({ p
 
 test('the Project and Scenario menus open with ArrowDown, close with Escape, and return focus', async ({ page }) => {
   await openGolden(page);
-  for (const [switcher, menuName] of [[projectSwitcher(page), 'Project actions'], [scenarioSwitcher(page), 'Scenario actions']] as const) {
+  for (const [switcher, menuName, groupLabel] of [[projectSwitcher(page), 'Project actions', 'Projects'], [scenarioSwitcher(page), 'Scenario actions', 'Scenarios']] as const) {
     await switcher.focus();
     await page.keyboard.press('ArrowDown');
     const menu = page.getByRole('menu', { name: menuName, exact: true });
     await expect(menu).toBeVisible();
-    await expect(menu.getByRole('menuitemradio', { checked: true })).toHaveCount(1);
+    // Decision 0093 item 3: the menu starts with a "Sort by" group, so the list's own radios are counted within its group.
+    await expect(menu.locator('.action-menu-group', { has: page.locator('.action-menu-label', { hasText: groupLabel }) }).getByRole('menuitemradio', { checked: true })).toHaveCount(1);
     await expect(menu.getByRole('menuitemradio').first()).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(menu).toHaveCount(0);

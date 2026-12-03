@@ -10,6 +10,7 @@ import { CostingWorkspace } from './costing/CostingWorkspace';
 import { CompareWorkspace, type CompareApplication } from './compare/CompareWorkspace';
 import { MenuButton, type MenuGroup } from './MenuButton';
 import { userFacingError } from './errorMessages';
+import { recordUse, sortByGroup, sortListItems, useListSort, useRecentUse } from './listSort';
 import { rememberCostBasis, rememberedCostBasis, resolveCostBasisKind, type CostBasisKind } from './preferences';
 import { rememberTripBlockingScenario, rememberedTripBlockingScenarios } from './trips/TripsWorkspace';
 import { ContextCrumb } from './shell/AppHeader';
@@ -243,6 +244,17 @@ export function App({ service, tripService, blockingService, costingService, com
       setNotice((current) => current ?? { kind: 'info', text: `The blocking scenario open last time is no longer in this trip profile. ${next.name} is open.` });
     }
   }, [blockingScenarioList, scenarioId, workspaceTripProfileId, workspaceBlockingScenarioId]);
+  // Decision 0093 item 3.3: the open Project and Scenario, the working Trip profile, and the working Blocking scenario count as used.
+  useEffect(() => { if (projectId) recordUse(projectId); }, [projectId]);
+  useEffect(() => { if (scenarioId) recordUse(scenarioId); }, [scenarioId]);
+  useEffect(() => { if (workspaceTripProfileId) recordUse(workspaceTripProfileId); }, [workspaceTripProfileId]);
+  useEffect(() => { if (workspaceBlockingScenarioId) recordUse(workspaceBlockingScenarioId); }, [workspaceBlockingScenarioId]);
+  const recentUse = useRecentUse();
+  const [projectSort, setProjectSort] = useListSort('project');
+  const [scenarioSort, setScenarioSort] = useListSort('scenario');
+  const [tripProfileSort, setTripProfileSort] = useListSort('tripProfile');
+  const [blockingScenarioSort, setBlockingScenarioSort] = useListSort('blockingScenario');
+  const byIdAndName = <T extends { id: string; name: string }>(items: readonly T[], mode: 'name' | 'recent') => sortListItems(items, mode, (item) => item.name, (item) => item.id, recentUse);
   function requestUndo(pointId: string) { requestRouteNavigation(() => { void undo(pointId); }); }
   useEffect(() => service.subscribeToSaveStatus(setSaveStatus), [service]);
   useEffect(() => session?.subscribeToSessionStatus(setSessionStatus), [session]);
@@ -491,8 +503,9 @@ export function App({ service, tripService, blockingService, costingService, com
     { items: [{ id: 'ctx-delete', label: 'Delete project…', destructive: true, onSelect: () => project.id === projectId ? requestRouteNavigation(() => deleteProject(project)) : deleteProject(project) }] },
   ];
   const projectActions: MenuGroup[] = [
+    sortByGroup(projectSort, setProjectSort),
     { label: 'Projects', items: [
-      ...projects.map((project) => ({ id: `project-${project.id}`, label: project.name, checked: project.id === projectId, wrapLabel: true, onSelect: () => openProject(project), contextGroups: () => projectContextGroups(project), contextHeading: project.name })),
+      ...byIdAndName(projects, projectSort).map((project) => ({ id: `project-${project.id}`, label: project.name, checked: project.id === projectId, wrapLabel: true, onSelect: () => openProject(project), contextGroups: () => projectContextGroups(project), contextHeading: project.name })),
       { id: 'new-project', label: 'New project…', onSelect: () => setNameDialog({ title: 'New project', submitLabel: 'New project',action: createNewProject }) },
       { id: 'new-project-gtfs', label: 'New project from GTFS feed…', disabled: !gtfsImportService, onSelect: () => requestRouteNavigation(() => setGtfsImportLevel('A')) },
     ] },
@@ -521,8 +534,9 @@ export function App({ service, tripService, blockingService, costingService, com
     { items: [{ id: 'ctx-delete', label: 'Delete scenario…', destructive: true, onSelect: () => scenario.id === scenarioId ? requestRouteNavigation(() => deleteScenario(scenario)) : deleteScenario(scenario) }] },
   ];
   const scenarioActions: MenuGroup[] = [
+    sortByGroup(scenarioSort, setScenarioSort),
     { label: 'Scenarios', items: [
-      ...scenarios.map((scenario) => ({ id: `scenario-${scenario.id}`, label: scenario.name, checked: scenario.id === scenarioId, wrapLabel: true, onSelect: () => openScenario(scenario), contextGroups: () => scenarioContextGroups(scenario), contextHeading: scenario.name })),
+      ...byIdAndName(scenarios, scenarioSort).map((scenario) => ({ id: `scenario-${scenario.id}`, label: scenario.name, checked: scenario.id === scenarioId, wrapLabel: true, onSelect: () => openScenario(scenario), contextGroups: () => scenarioContextGroups(scenario), contextHeading: scenario.name })),
       { id: 'new-scenario', label: 'New scenario…', disabled: !records, onSelect: () => setNameDialog({ title: 'New scenario', label: 'Scenario name', submitLabel: 'Create scenario', action: addScenario }) },
       { id: 'new-scenario-gtfs', label: 'New scenario from GTFS feed…', disabled: !records || !gtfsImportService, onSelect: () => requestRouteNavigation(() => setGtfsImportLevel('B')) },
     ] },
@@ -589,7 +603,8 @@ export function App({ service, tripService, blockingService, costingService, com
   const openTripProfileCopy = () => setNameDialog({ title: 'Copy trip profile', label: 'Name', initialValue: `${selectedTripProfile?.name ?? ''} Copy`, submitLabel: 'Copy', action: copyTripProfile });
   const openTripProfileNew = () => setNameDialog({ title: 'New trip profile', label: 'Name', submitLabel: 'Create', action: createTripProfile });
   const tripProfileMenu: MenuGroup[] = [
-    { label: 'Profiles', items: tripProfileList.map((profile) => ({ id: profile.id, label: profile.name, checked: profile.id === workspaceTripProfileId, disabled: tripProfileBusy, onSelect: () => { if (profile.id !== workspaceTripProfileId) requestRouteNavigation(() => setWorkspaceTripProfileId(profile.id)); } })) },
+    sortByGroup(tripProfileSort, setTripProfileSort),
+    { label: 'Profiles', items: byIdAndName(tripProfileList, tripProfileSort).map((profile) => ({ id: profile.id, label: profile.name, checked: profile.id === workspaceTripProfileId, disabled: tripProfileBusy, onSelect: () => { if (profile.id !== workspaceTripProfileId) requestRouteNavigation(() => setWorkspaceTripProfileId(profile.id)); } })) },
     { items: [
       { id: 'new', label: 'New trip profile…', disabled: tripProfileBusy, onSelect: () => requestRouteNavigation(openTripProfileNew) },
       { id: 'rename', label: 'Rename profile…', disabled: !selectedTripProfile || tripProfileBusy, onSelect: openTripProfileRename },
@@ -599,7 +614,7 @@ export function App({ service, tripService, blockingService, costingService, com
   ];
   const showContextLevels = Boolean(records) && (activeTab === 'trips' || activeTab === 'blocking' || activeTab === 'costing') && tripProfileList.length > 0;
   const selectedBlockingScenario = profileBlockingScenarios.find((item) => item.id === workspaceBlockingScenarioId);
-  const costingBlockingMenu: MenuGroup[] = [{ label: 'Blocking scenarios', items: profileBlockingScenarios.map((item) => ({ id: item.id, label: item.name, checked: item.id === workspaceBlockingScenarioId, onSelect: () => requestRouteNavigation(() => {
+  const costingBlockingMenu: MenuGroup[] = [sortByGroup(blockingScenarioSort, setBlockingScenarioSort), { label: 'Blocking scenarios', items: byIdAndName(profileBlockingScenarios, blockingScenarioSort).map((item) => ({ id: item.id, label: item.name, checked: item.id === workspaceBlockingScenarioId, onSelect: () => requestRouteNavigation(() => {
     // Decision 0093 item 1.4: while the basis is Blocked, the new Blocking scenario is stored as the explicit Blocked choice.
     if (costBasisKind === 'blocked' && scenarioId) rememberCostBasis(scenarioId, { kind: 'blocked', blockingScenarioId: item.id });
     setWorkspaceBlockingScenarioId(item.id);

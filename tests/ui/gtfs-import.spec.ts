@@ -5,7 +5,7 @@ import { mkdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { expect, type Locator, type Page, test } from '@playwright/test';
 import { mountGtfsImport } from './support/gtfsImport';
-import { blockingScenarioMenu, chooseScenario, costBasisText, projectSwitcher, runCommand, scenarioSwitcher } from './support/ui';
+import { blockingScenarioMenu, chooseCostBasis, chooseScenario, costBasisText, projectSwitcher, runCommand, scenarioSwitcher } from './support/ui';
 
 const MINI_FEED = fileURLToPath(new URL('../fixtures/gtfs/zips/mini-deflate.zip', import.meta.url));
 const NO_DIRECTION_FEED = fileURLToPath(new URL('../fixtures/gtfs/zips/edge-no-direction-deflate.zip', import.meta.url));
@@ -313,6 +313,8 @@ test('the Cost summary footnote repeats the import note', async ({ page }) => {
   // The new Scenario has an empty Default Blocking scenario beside "From feed"; Costing opens on the one with the imported blocks, with no
   // choice made here, and shows a cost basis.
   await expect(blockingScenarioMenu(page)).toHaveAttribute('aria-label', 'Blocking scenario: From feed');
+  // Decision 0093 item 1: the imported blocks leave trips unassigned, so Costing opens on Estimated; this test needs Blocked.
+  await chooseCostBasis(page, 'Blocked hours', 'From feed');
   expect(await costBasisText(page)).toBe('Blocked: From feed');
   await expect(page.getByText('Select a cost basis to calculate an estimate.')).toHaveCount(0);
   await page.getByLabel('Operating cost per revenue hour in USD').fill('150');

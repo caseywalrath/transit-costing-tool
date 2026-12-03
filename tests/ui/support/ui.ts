@@ -127,7 +127,8 @@ export async function blockingScenarioNames(page: Page): Promise<string[]> {
   await openMenu(page, blockingScenarioMenu(page), 'Blocking scenario');
   const names = await page.getByRole('menu', { name: 'Blocking scenario', exact: true }).getByRole('menuitemradio').allTextContents();
   await page.keyboard.press('Escape');
-  return names.map((name) => name.trim());
+  // Decision 0093 item 3: the menu starts with a "Sort by" group of two radio items, which are not Blocking scenarios.
+  return names.map((name) => name.trim()).filter((name) => name.replace(/^✓/, '').trim() !== 'Name' && name.replace(/^✓/, '').trim() !== 'Recently used');
 }
 
 /** The Shift controls (UR-15: a mode of the Trips selection bar, `role="toolbar"`). Only the live copy is visible, so this finds one. */

@@ -21,6 +21,7 @@ import { createCsvArchive } from '../../application/csvDownload';
 import { userFacingError } from '../errorMessages';
 import { ModalDialog } from '../ModalDialog';
 import { readStoredRecord, storedText, storedTextMap } from '../preferences';
+import { sortByGroup, sortListItems, useListSort, useRecentUse } from '../listSort';
 import { createLatestRequest } from '../latestRequest';
 import { formatClock, formatDuration, formatHours, formatMiles, formatPercent, INCOMPLETE, MISSING, withUnit } from '../format';
 import { figure } from '../shared/figures';
@@ -410,8 +411,12 @@ export function BlockingWorkspace({ dataVersion, crumbSlot, tripProfileId, block
     { kind: 'Day', name: days.find((item) => item.id === serviceDayId)?.name ?? '' },
   ];
   // Decision 0076 items 3 and 6: the Blocking scenario field menu lists the scenarios and holds their commands; the scope bar has no Actions menu.
+  // Decision 0093 item 3: sorted by the device's choice for Blocking scenarios, shared with every other menu of that kind.
+  const recentUse = useRecentUse();
+  const [blockingScenarioSort, setBlockingScenarioSort] = useListSort('blockingScenario');
   const blockingScenarioMenu: MenuGroup[] = [
-    { label: 'Blocking scenarios', items: scenarioOptions.map((scenario) => ({ id: scenario.id, label: scenario.name, checked: scenario.id === blockingScenarioId, disabled: busy, onSelect: () => { setScenarioSelectionCleared(false); setBlockingScenarioId(scenario.id); } })) },
+    sortByGroup(blockingScenarioSort, setBlockingScenarioSort),
+    { label: 'Blocking scenarios', items: sortListItems(scenarioOptions, blockingScenarioSort, (scenario) => scenario.name, (scenario) => scenario.id, recentUse).map((scenario) => ({ id: scenario.id, label: scenario.name, checked: scenario.id === blockingScenarioId, disabled: busy, onSelect: () => { setScenarioSelectionCleared(false); setBlockingScenarioId(scenario.id); } })) },
     { items: [
       scenarioCommands.items.create,
       { id: 'auto-build', label: 'Auto-blocking…', restoreFocus: false, disabled: busy || !profile, onSelect: () => setAutoBlocking({}) },
