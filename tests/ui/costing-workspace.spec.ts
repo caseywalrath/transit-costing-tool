@@ -1,11 +1,13 @@
 import { expect, test } from '@playwright/test';
 import { seedCostingFixture } from './support/costingFixture';
-import { scopeField } from './support/ui';
+import { chooseCostBasis, scopeField } from './support/ui';
 
 test('Costing workspace displays a partial estimate, supports year selection, and remains usable at a narrow width', async ({ page }) => {
   await seedCostingFixture(page);
   await page.reload();
   await page.getByRole('button', { name: 'Costing' }).click();
+  // Decision 0093 item 1: the fixture has an unassigned Trip, so the default basis is Estimated; this test needs the partial Blocked estimate.
+  await chooseCostBasis(page, 'Blocked hours', 'Weekday plan');
 
   await expect(page.getByRole('heading', { name: 'Costing', exact: true })).toHaveCount(0);
   await expect(page.getByText('Saved locally', { exact: true })).toHaveCount(0);
@@ -162,6 +164,9 @@ test.describe('Costing estimate display (U06 criteria 2 to 5)', () => {
 
   test('says "Calculating estimate…" while the estimate loads, not "Select a valid Blocking Scenario"', async ({ page }) => {
     await seedCostingFixture(page);
+    // Decision 0093 item 1: the fixture has an unassigned Trip, so the default basis would wait for a completeness read that the hold
+    // below blocks. The explicit Blocked choice (stored as the planner's choice would be) needs no read, so the estimate loads and waits.
+    await page.evaluate(() => localStorage.setItem('transit-costing-tool.costing-basis.v1', JSON.stringify({ s: 'blocked:bs' })));
     await page.reload();
     await expect(page.getByRole('button', { name: 'Costing', exact: true })).toBeEnabled();
     await expect(page.getByRole('textbox', { name: 'Route name' })).toBeVisible();
@@ -191,6 +196,7 @@ test.describe('Costing estimate display (U06 criteria 2 to 5)', () => {
     await seedCostingFixture(page);
     await page.reload();
     await page.getByRole('button', { name: 'Costing', exact: true }).click();
+    await chooseCostBasis(page, 'Blocked hours', 'Weekday plan');
     const total = page.locator('.costing-results-table tfoot tr');
     await expect(total.locator('th')).toHaveText('Total');
     const cells = total.locator('td');
@@ -223,6 +229,7 @@ test('Annual cost is visible without scrolling the table at 1024 and 1440 px, an
   await seedCostingFixture(page);
   await page.reload();
   await page.getByRole('button', { name: 'Costing', exact: true }).click();
+  await chooseCostBasis(page, 'Blocked hours', 'Weekday plan');
   // A rate that makes the widest money values (eight digits).
   await page.getByLabel('Operating cost per Revenue Hour in USD').fill('150000');
   await expect(page.locator('.costing-results-table tfoot')).toContainText('$40,170,000');

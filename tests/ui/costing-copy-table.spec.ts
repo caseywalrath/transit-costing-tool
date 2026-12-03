@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { seedCostingFixture } from './support/costingFixture';
+import { chooseCostBasis } from './support/ui';
 
 // Decision 0066 item 11: Copy cost breakdown writes the table as shown to the clipboard, with a status line. This spec covers the
 // Costing actions menu; the table's own context menu is covered once that menu exists.
@@ -9,6 +10,8 @@ test('Copy cost breakdown from Costing actions puts the table as displayed on th
   await seedCostingFixture(page);
   await page.reload();
   await page.getByRole('button', { name: 'Costing' }).click();
+  // Decision 0093 item 1: the fixture has an unassigned Trip, so the default basis is Estimated; this spec copies the Blocked table.
+  await chooseCostBasis(page, 'Blocked hours', 'Weekday plan');
   await expect(page.getByText('Partial estimate')).toBeVisible();
 
   await page.getByRole('button', { name: 'Costing actions', exact: true }).click();
@@ -48,6 +51,8 @@ test('right-clicking the Cost breakdown opens its menu, and Copy cost breakdown 
   await seedCostingFixture(page);
   await page.reload();
   await page.getByRole('button', { name: 'Costing' }).click();
+  // Decision 0093 item 1: the fixture has an unassigned Trip, so the default basis is Estimated; this spec copies the Blocked table.
+  await chooseCostBasis(page, 'Blocked hours', 'Weekday plan');
   await expect(page.getByText('Partial estimate')).toBeVisible();
 
   const heading = page.getByRole('heading', { name: /^Cost breakdown · \d{4}$/ });

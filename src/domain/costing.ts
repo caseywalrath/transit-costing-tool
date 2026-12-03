@@ -571,7 +571,22 @@ interface Coverage {
   unattributedRouteIds: Map<string, Set<string>>;
 }
 
-function buildCoverage(input: CostingCalculationInput, serviceDayIds: ReadonlySet<string>): Coverage {
+/** Decision 0093 item 1.1. The coverage counts of a Blocking scenario, read without the assumptions: the rate is not part of them. */
+export function summarizeBlockedCoverage(context: CostingCalculationContext): { eligibleBlockCount: number; excludedBlockCount: number; unassignedTripCount: number } {
+  const coverage = buildCoverage(context, new Set(context.serviceDays.map((day) => day.id)));
+  return {
+    eligibleBlockCount: coverage.eligibleBlockCount,
+    excludedBlockCount: coverage.excludedBlockCount,
+    unassignedTripCount: coverage.unassignedTripCount,
+  };
+}
+
+/** Decision 0093 item 1.1. A Blocking scenario is complete when it has eligible Blocks and no excluded Blocks or unassigned Trips. */
+export function isBlockedBasisComplete(summary: { eligibleBlockCount: number; excludedBlockCount: number; unassignedTripCount: number }): boolean {
+  return summary.eligibleBlockCount > 0 && summary.excludedBlockCount === 0 && summary.unassignedTripCount === 0;
+}
+
+function buildCoverage(input: CostingCalculationContext, serviceDayIds: ReadonlySet<string>): Coverage {
   const days = new Map<string, DayCoverage>(input.serviceDays.map((day) => [day.id, {
     eligibleBlockCount: 0,
     revenueSecondsPerDay: 0,

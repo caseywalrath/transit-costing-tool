@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
+import type { BlockSummary } from '../domain/blocking';
 import { metadata } from '../domain/ids';
 import type { CostingCalculationContext } from '../domain/costing';
-import type { BlockingScenario, CostingAssumptions } from '../domain/types';
+import { createStandardServiceDays } from '../domain/serviceDays';
+import type { BlockingBlock, BlockingScenario, CostingAssumptions, Trip } from '../domain/types';
 import { CostingApplicationService } from './costingService';
 import type { CostingCalculationContextQueries } from './ports';
 
@@ -292,5 +294,59 @@ describe('CostingApplicationService', () => {
       expect([-3, 0, 4.9, 10, 11, 99].map((value) => service.normalizeFutureYearCount(value))).toEqual([0, 0, 4, 10, 10, 10]);
       expect(service.normalizeFutureYearCount(Number.NaN)).toBe(0);
     });
+  });
+});
+
+// Decision 0093 item 1.2. The default cost basis asks the service whether a Blocking scenario is complete.
+describe('CostingApplicationService.isBlockingScenarioComplete (Decision 0093 item 1)', () => {
+  const at = '2026-01-01T00:00:00.000Z';
+  const days = createStandardServiceDays(scenarioId, { weekday: 260, saturday: 52, sunday: 52, holiday: 0 }, at).map((day) => ({ ...day, id: day.kind }));
+  const trip = (id: string) => ({ id, scenarioId, routeId: 'route', serviceDayId: 'weekday', tripProfileId: 'profile', ...metadata(at) }) as unknown as Trip;
+  const completeBlock = {
+    id: 'block-1', scenarioId, blockingScenarioId: selected.id, serviceDayId: 'weekday', label: 'block-1', ...metadata(at),
+    activities: [
+      { id: 'block-1-out', type: 'pullOut', sequence: 0, startTime: 0, endTime: 0, toNodeId: 'garage' },
+      { id: 'block-1-revenue', type: 'revenueTrip', sequence: 1, tripId: 'trip-1' },
+      { id: 'block-1-in', type: 'pullIn', sequence: 2, startTime: 7200, endTime: 10800, fromNodeId: 'terminal' },
+    ],
+  } as unknown as BlockingBlock;
+  const completeSummary = {
+    blockId: 'block-1', revenueHours: 1, runningHours: 1, platformHours: 3, deadheadHours: 0, layoverHours: 0, status: 'complete', complete: true, valid: true,
+    findings: [], connections: [],
+    activityTimings: [{ activityId: 'block-1-out', startTime: 0, endTime: 0 }, { activityId: 'block-1-in', startTime: 7200, endTime: 10800 }],
+  } as unknown as BlockSummary;
+  /** A context with no assumptions: the rate is not part of completeness. */
+  const contextWith = (overrides: Partial<CostingCalculationContext> = {}) => ({
+    scenario: { id: scenarioId, projectId: 'project', name: 'Base', ...metadata(at) },
+    serviceDays: days,
+    blockingScenario: selected,
+    tripProfile: { id: 'profile', scenarioId, name: 'Weekday', ...metadata(at) },
+    trips: [trip('trip-1')],
+    blocks: [completeBlock],
+    blockSummaries: [completeSummary],
+    ...overrides,
+  }) as unknown as CostingCalculationContext;
+
+  it('is true when the Blocking scenario has eligible Blocks and no excluded Blocks or unassigned Trips, and reads the context once', async () => {
+    const getCostingCalculationContext = vi.fn().mockResolvedValue(contextWith());
+    const service = new CostingApplicationService(emptyQueries({ getCostingCalculationContext }));
+
+    await expect(service.isBlockingScenarioComplete(scenarioId, selected.id)).resolves.toBe(true);
+    expect(getCostingCalculationContext).toHaveBeenCalledTimes(1);
+    expect(getCostingCalculationContext).toHaveBeenCalledWith(scenarioId, selected.id);
+  });
+
+  it('is false when a Trip is unassigned', async () => {
+    const service = new CostingApplicationService(emptyQueries({
+      getCostingCalculationContext: vi.fn().mockResolvedValue(contextWith({ trips: [trip('trip-1'), trip('trip-2')] })),
+    }));
+
+    await expect(service.isBlockingScenarioComplete(scenarioId, selected.id)).resolves.toBe(false);
+  });
+
+  it('is false when there is no context', async () => {
+    const service = new CostingApplicationService(emptyQueries({ getCostingCalculationContext: vi.fn().mockResolvedValue(undefined) }));
+
+    await expect(service.isBlockingScenarioComplete(scenarioId, selected.id)).resolves.toBe(false);
   });
 });

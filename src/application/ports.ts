@@ -362,6 +362,8 @@ export interface CostingQueries {
   listBlockingScenarios(scenarioId: string): Promise<BlockingScenario[]>;
   /** The Blocking Scenarios first, then every Trip Profile in name order. */
   listCostBases(scenarioId: string): Promise<CostBasisOption[]>;
+  /** Decision 0093 item 1.2: whether the Blocking scenario is complete for the default cost basis. `false` when there is no context. */
+  isBlockingScenarioComplete(scenarioId: string, blockingScenarioId: string): Promise<boolean>;
   /** The findings that make a set of assumptions unusable. Empty when they are valid. */
   validateAssumptions(assumptions: CostingAssumptionsInput): CostingFinding[];
   /** The total of the annual service-day counts and the limit it must stay within (Phase 5 plan, PL05-07). */

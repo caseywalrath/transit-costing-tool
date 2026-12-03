@@ -1,4 +1,4 @@
-import { calculateCosting, MAX_ANNUAL_SERVICE_DAYS, MAX_COSTING_FUTURE_YEARS, selectCostingBlockingScenario, validateCostingAssumptions, type CostingFinding } from '../domain/costing';
+import { calculateCosting, isBlockedBasisComplete, MAX_ANNUAL_SERVICE_DAYS, MAX_COSTING_FUTURE_YEARS, selectCostingBlockingScenario, summarizeBlockedCoverage, validateCostingAssumptions, type CostingFinding } from '../domain/costing';
 import type { CostingAssumptionsInput } from '../domain/costing';
 import { calculateEstimatedCosting, normalizeEstimateFactors, setRouteEstimateFactors, setTripProfileEstimateFactors } from '../domain/estimatedCosting';
 import type { CostingAssumptions, CostingEstimateFactors, ServiceDayDefinition } from '../domain/types';
@@ -120,6 +120,13 @@ export class CostingApplicationService implements CostingQueries, CostingCommand
       .sort((left, right) => left.name.localeCompare(right.name) || left.id.localeCompare(right.id))
       .map((profile) => ({ kind: 'estimated', id: profile.id, name: profile.name, tripProfileId: profile.id, tripProfileName: profile.name }));
     return [...blocked, ...estimated];
+  }
+
+  /** Decision 0093 item 1.2. Whether the Blocking scenario is complete for the default cost basis. Reads the context once; `false` when there is none. */
+  async isBlockingScenarioComplete(scenarioId: string, blockingScenarioId: string): Promise<boolean> {
+    const context = await this.contextQueries.getCostingCalculationContext(scenarioId, blockingScenarioId);
+    if (!context || context.scenario.id !== scenarioId || context.blockingScenario.id !== blockingScenarioId) return false;
+    return isBlockedBasisComplete(summarizeBlockedCoverage(context));
   }
 
   validateAssumptions(assumptions: CostingAssumptionsInput): CostingFinding[] {

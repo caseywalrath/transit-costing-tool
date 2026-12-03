@@ -78,12 +78,32 @@ export function sideBySideDirectionIds(directions: ReadonlyArray<{ id: string; s
 /** Decision 0081 (D5): Costing costs the working Blocking scenario (blocked) or the working Trip profile (estimated), chosen per Scenario. */
 export type CostBasisKind = 'blocked' | 'estimated';
 export const COST_BASIS_KIND_KEY = 'transit-costing-tool.costing-basis.v1';
-/** The kind remembered for a Scenario. A value stored before Decision 0081 ("estimated:{id}" or "blocked:{id}") keeps its kind. */
-export function rememberedCostBasisKind(scenarioId: string): CostBasisKind {
-  return storedText(readStoredRecord(COST_BASIS_KIND_KEY)[scenarioId])?.startsWith('estimated') ? 'estimated' : 'blocked';
+/** Decision 0093 item 1.2. The explicit choice remembered for a Scenario. `undefined` is no choice. */
+export type RememberedCostBasis = { kind: 'estimated' } | { kind: 'blocked'; blockingScenarioId: string };
+/**
+ * The choice remembered for a Scenario. `estimated` and an older `estimated:{id}` are Estimated. `blocked:{id}` is Blocked for that
+ * Blocking scenario only. A plain `blocked` (written between Decision 0081 and Decision 0093), a missing value, and anything else are no choice.
+ */
+export function rememberedCostBasis(scenarioId: string): RememberedCostBasis | undefined {
+  const value = storedText(readStoredRecord(COST_BASIS_KIND_KEY)[scenarioId]);
+  if (value === undefined) return undefined;
+  if (value === 'estimated' || value.startsWith('estimated:')) return { kind: 'estimated' };
+  if (value.startsWith('blocked:') && value.length > 'blocked:'.length) return { kind: 'blocked', blockingScenarioId: value.slice('blocked:'.length) };
+  return undefined;
 }
-export function rememberCostBasisKind(scenarioId: string, kind: CostBasisKind) {
-  try { localStorage.setItem(COST_BASIS_KIND_KEY, JSON.stringify({ ...readStoredRecord(COST_BASIS_KIND_KEY), [scenarioId]: kind })); } catch { /* UI preference only. */ }
+/** Stores the explicit choice: `estimated`, or `blocked:{blockingScenarioId}`. */
+export function rememberCostBasis(scenarioId: string, choice: RememberedCostBasis) {
+  const stored = choice.kind === 'estimated' ? 'estimated' : `blocked:${choice.blockingScenarioId}`;
+  try { localStorage.setItem(COST_BASIS_KIND_KEY, JSON.stringify({ ...readStoredRecord(COST_BASIS_KIND_KEY), [scenarioId]: stored })); } catch { /* UI preference only. */ }
+}
+/**
+ * Decision 0093 item 1.3. The basis when Costing opens or its context changes. An explicit Estimated choice wins; then an explicit Blocked
+ * choice for the working Blocking scenario; otherwise Blocked when that Blocking scenario is complete, and Estimated when it is not.
+ */
+export function resolveCostBasisKind(remembered: RememberedCostBasis | undefined, workingBlockingScenarioId: string, complete: boolean): CostBasisKind {
+  if (remembered?.kind === 'estimated') return 'estimated';
+  if (remembered?.kind === 'blocked' && remembered.blockingScenarioId === workingBlockingScenarioId) return 'blocked';
+  return complete ? 'blocked' : 'estimated';
 }
 
 // The Compare tab's choices (Decision 0091 item 3): per-device convenience state kept for each Project, never Scenario data and never in

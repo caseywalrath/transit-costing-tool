@@ -1,5 +1,5 @@
 // Review package U03 (I-026, finding 4-010): a stored value of the wrong shape must read as "nothing stored".
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { readRateHistory, readStoredRecord, rememberRate, storedText, storedTextMap } from './preferences';
 
 const store = (value: string | null) => ({ getItem: () => value });
@@ -81,5 +81,76 @@ describe('readWorkingContext', () => {
   it('keeps the good entries when one entry is bad', async () => {
     const { readWorkingContext } = await import('./preferences');
     expect(readWorkingContext(store('{"scenarios":{"bad":null,"good":{"tripProfileId":"p1"}},"routes":{"bad":[],"r1":{"directionId":"d1"}}}'))).toEqual({ scenarios: { good: { tripProfileId: 'p1' } }, routes: { r1: { directionId: 'd1' } } });
+  });
+});
+
+// Decision 0093 item 1.2 and 1.3: the remembered cost basis and the rule that resolves it when Costing opens.
+describe('Decision 0093 item 1: remembered cost basis', () => {
+  it('reads estimated and an older estimated:{id} as an explicit Estimated choice', async () => {
+    const { rememberedCostBasis, COST_BASIS_KIND_KEY } = await import('./preferences');
+    const fake = { items: new Map<string, string>(), getItem(key: string) { return this.items.get(key) ?? null; }, setItem(key: string, value: string) { this.items.set(key, value); } };
+    vi.stubGlobal('localStorage', fake);
+    try {
+      for (const value of ['estimated', 'estimated:profile-1']) {
+        fake.items.set(COST_BASIS_KIND_KEY, JSON.stringify({ scenario: value }));
+        expect(rememberedCostBasis('scenario')).toEqual({ kind: 'estimated' });
+      }
+    } finally { vi.unstubAllGlobals(); }
+  });
+
+  it('reads blocked:{id} as Blocked for that Blocking scenario only', async () => {
+    const { rememberedCostBasis, COST_BASIS_KIND_KEY } = await import('./preferences');
+    const fake = { items: new Map<string, string>([[COST_BASIS_KIND_KEY, JSON.stringify({ scenario: 'blocked:blocking-a' })]]), getItem(key: string) { return this.items.get(key) ?? null; }, setItem() { /* unused */ } };
+    vi.stubGlobal('localStorage', fake);
+    try {
+      expect(rememberedCostBasis('scenario')).toEqual({ kind: 'blocked', blockingScenarioId: 'blocking-a' });
+    } finally { vi.unstubAllGlobals(); }
+  });
+
+  it('reads a plain blocked, a missing value, an empty id, and any other value as no choice', async () => {
+    const { rememberedCostBasis, COST_BASIS_KIND_KEY } = await import('./preferences');
+    const cases: Array<string | undefined> = ['blocked', 'blocked:', 'other', '', undefined];
+    for (const value of cases) {
+      const stored = value === undefined ? {} : { scenario: value };
+      const fake = { items: new Map<string, string>([[COST_BASIS_KIND_KEY, JSON.stringify(stored)]]), getItem(key: string) { return this.items.get(key) ?? null; }, setItem() { /* unused */ } };
+      vi.stubGlobal('localStorage', fake);
+      try {
+        expect(rememberedCostBasis('scenario')).toBeUndefined();
+      } finally { vi.unstubAllGlobals(); }
+    }
+    vi.stubGlobal('localStorage', { getItem: () => { throw new Error('blocked'); }, setItem() { /* unused */ } });
+    try {
+      expect(rememberedCostBasis('scenario')).toBeUndefined();
+    } finally { vi.unstubAllGlobals(); }
+  });
+
+  it('writes estimated or blocked:{id} and keeps the other Scenarios', async () => {
+    const { rememberCostBasis, COST_BASIS_KIND_KEY } = await import('./preferences');
+    const fake = { items: new Map<string, string>([[COST_BASIS_KIND_KEY, JSON.stringify({ other: 'estimated' })]]), getItem(key: string) { return this.items.get(key) ?? null; }, setItem(key: string, value: string) { this.items.set(key, value); } };
+    vi.stubGlobal('localStorage', fake);
+    try {
+      rememberCostBasis('scenario', { kind: 'blocked', blockingScenarioId: 'blocking-a' });
+      expect(JSON.parse(fake.items.get(COST_BASIS_KIND_KEY)!)).toEqual({ other: 'estimated', scenario: 'blocked:blocking-a' });
+      rememberCostBasis('scenario', { kind: 'estimated' });
+      expect(JSON.parse(fake.items.get(COST_BASIS_KIND_KEY)!)).toEqual({ other: 'estimated', scenario: 'estimated' });
+    } finally { vi.unstubAllGlobals(); }
+  });
+
+  it('resolves the basis: explicit Estimated, explicit Blocked for the working Blocking scenario, else by completeness', async () => {
+    const { resolveCostBasisKind } = await import('./preferences');
+    const estimated = { kind: 'estimated' as const };
+    const blockedA = { kind: 'blocked' as const, blockingScenarioId: 'blocking-a' };
+    // An explicit Estimated choice wins even when the Blocking scenario is complete.
+    expect(resolveCostBasisKind(estimated, 'blocking-a', true)).toBe('estimated');
+    // An explicit Blocked choice for the working Blocking scenario wins even when it is incomplete.
+    expect(resolveCostBasisKind(blockedA, 'blocking-a', false)).toBe('blocked');
+    // A Blocked choice for another Blocking scenario does not apply: completeness decides.
+    expect(resolveCostBasisKind(blockedA, 'blocking-b', true)).toBe('blocked');
+    expect(resolveCostBasisKind(blockedA, 'blocking-b', false)).toBe('estimated');
+    // No choice: Blocked when complete, Estimated when not.
+    expect(resolveCostBasisKind(undefined, 'blocking-a', true)).toBe('blocked');
+    expect(resolveCostBasisKind(undefined, 'blocking-a', false)).toBe('estimated');
+    // No working Blocking scenario is never complete.
+    expect(resolveCostBasisKind(undefined, '', false)).toBe('estimated');
   });
 });
