@@ -262,7 +262,7 @@ The schedule selects one service day and direction and interlaces trips from eve
 
 ### Trip-profile boundary
 
-A Trip profile is one scenario-wide timetable alternative spanning all Routes and service days. It owns Trips but does not own Runtime profiles or assignments. Each Trip retains its runtime calculation source as provenance. Copying a Trip profile duplicates its Trips with new IDs and no Blocks. Future Blocking scenarios select exactly one Trip profile, preventing competing timetable alternatives from being combined while preserving multi-route interlining. See Decision 0016 and the Phase 2TP plan.
+A Trip profile is one scenario-wide timetable alternative spanning all Routes and service days. It owns Trips but does not own Runtime profiles or assignments. Each Trip retains its runtime calculation source as provenance. Copying a Trip profile duplicates its Trips with new IDs and no Blocks. A new Trip profile can also be created empty, with no Trips and no estimate factors (Decision 0093 item 6). Future Blocking scenarios select exactly one Trip profile, preventing competing timetable alternatives from being combined while preserving multi-route interlining. See Decision 0016 and the Phase 2TP plan.
 
 ## Service-Day Model
 

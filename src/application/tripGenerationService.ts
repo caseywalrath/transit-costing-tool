@@ -111,6 +111,15 @@ export class TripGenerationService {
     await this.repository.copyTripProfileAtomically(target, copiedTrips);
     return target;
   }
+  /** Decision 0093 item 6. A new Trip profile has no Trips and writes no estimate factors; it creates no Blocking scenario. */
+  async createTripProfile(scenarioId: string, name: string): Promise<TripProfile> {
+    const trimmed = name.trim(); if (!trimmed) throw new Error('Enter a trip profile name.');
+    const profiles = await this.listTripProfiles(scenarioId); if (profiles.some((profile) => profile.name.trim().toLowerCase() === trimmed.toLowerCase())) throw new Error('A Trip profile with this name already exists.');
+    if (!this.repository.saveTripProfile) throw new Error('Trip profile persistence is unavailable.');
+    const created: TripProfile = { id: newId(), scenarioId, name: trimmed, ...metadata(this.now()) };
+    await this.repository.saveTripProfile(created);
+    return created;
+  }
   async previewTripProfileDeletion(profileId: string): Promise<TripProfileDeletionPreview> {
     const profile = await this.findTripProfile(profileId); const profiles = await this.listTripProfiles(profile.scenarioId);
     const trips = this.repository.listTripsForProfile ? await this.repository.listTripsForProfile(profileId) : [];
@@ -851,4 +860,4 @@ export class TripShiftStalePreviewError extends Error {
 }
 
 // Keep the historical application surface while exposing the authoritative trip commands.
-export type TripGenerationApplication = Pick<TripGenerationService, 'getGenerationSet' | 'listGenerationSets' | 'previewTripShift' | 'previewStagedTripShift' | 'applyStagedTripShift' | 'previewPatternChange' | 'applyPatternChange' | 'listServiceDayTrips' | 'listRouteDayTrips' | 'resolveRuntimeProfile' | 'previewGenerateTrips' | 'generateTrips' | 'addTrip' | 'previewTripPatternChange' | 'changeTripPattern' | 'listSharedAnchorNodes' | 'previewRecalculateTrips' | 'applyRecalculationPreview' | 'reviewRecalculation' | 'applyRecalculationReview' | 'recalculateTrips' | 'previewTripTableImport' | 'applyTripTableImport' | 'previewTripDeletion' | 'describeTripBlockImpact' | 'deleteTrips' | 'listStaleTrips' | 'inspectStaleTrips' | 'listScheduleTrips' | 'listTripProfiles' | 'renameTripProfile' | 'copyTripProfile' | 'previewTripProfileDeletion' | 'deleteTripProfile' | 'previewRuntimeCopy' | 'applyRuntimeCopy' | 'previewTripCopy' | 'applyTripCopy' | 'previewBatchPatternChange' | 'applyBatchPatternChange'>;
+export type TripGenerationApplication = Pick<TripGenerationService, 'getGenerationSet' | 'listGenerationSets' | 'previewTripShift' | 'previewStagedTripShift' | 'applyStagedTripShift' | 'previewPatternChange' | 'applyPatternChange' | 'listServiceDayTrips' | 'listRouteDayTrips' | 'resolveRuntimeProfile' | 'previewGenerateTrips' | 'generateTrips' | 'addTrip' | 'previewTripPatternChange' | 'changeTripPattern' | 'listSharedAnchorNodes' | 'previewRecalculateTrips' | 'applyRecalculationPreview' | 'reviewRecalculation' | 'applyRecalculationReview' | 'recalculateTrips' | 'previewTripTableImport' | 'applyTripTableImport' | 'previewTripDeletion' | 'describeTripBlockImpact' | 'deleteTrips' | 'listStaleTrips' | 'inspectStaleTrips' | 'listScheduleTrips' | 'listTripProfiles' | 'renameTripProfile' | 'copyTripProfile' | 'createTripProfile' | 'previewTripProfileDeletion' | 'deleteTripProfile' | 'previewRuntimeCopy' | 'applyRuntimeCopy' | 'previewTripCopy' | 'applyTripCopy' | 'previewBatchPatternChange' | 'applyBatchPatternChange'>;

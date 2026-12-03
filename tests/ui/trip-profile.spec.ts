@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
-import { createRouteWithPattern } from './support/tripsWorkspace';
-import { scopeField } from './support/ui';
+import { createRouteWithPattern, createShiftReadySchedule } from './support/tripsWorkspace';
+import { chooseTripProfile, scopeField, tripProfileSwitcher } from './support/ui';
 
 test.setTimeout(60_000);
 
@@ -40,4 +40,29 @@ test('places Trip profile selection and lifecycle actions in the Trips header me
   await expect(page.getByRole('heading', { name: 'Delete trip profile?' })).toBeVisible();
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Delete trip profile?' })).toHaveCount(0);
+});
+
+test('creates an empty Trip profile from the Trips header menu and leaves the Default profile unchanged (Decision 0093 item 6)', async ({ page }) => {
+  await createShiftReadySchedule(page, '06:30');
+  const scheduleRows = page.locator('.schedule-table tbody tr');
+  await expect(scheduleRows).toHaveCount(4);
+
+  await tripProfileSwitcher(page).click();
+  await page.getByRole('menu', { name: 'Trip profile' }).getByRole('menuitem', { name: 'New trip profile…' }).click();
+  await expect(page.getByRole('heading', { name: 'New trip profile' })).toBeVisible();
+  await page.locator('#dialog-name').fill('Alternative');
+  await page.getByRole('button', { name: 'Create', exact: true }).last().click();
+  await expect(tripProfileSwitcher(page)).toHaveAccessibleName('Trip profile: Alternative');
+  await expect(page.locator('.schedule-table tbody tr[data-trip-id]')).toHaveCount(0);
+  await expect(page.locator('.schedule-table tbody td.table-empty')).toHaveText('Use Build trips or Add trip to begin this schedule.');
+
+  await chooseTripProfile(page, 'Default');
+  await expect(scheduleRows).toHaveCount(4);
+
+  await tripProfileSwitcher(page).click();
+  await page.getByRole('menu', { name: 'Trip profile' }).getByRole('menuitem', { name: 'New trip profile…' }).click();
+  await page.locator('#dialog-name').fill('default');
+  await page.getByRole('button', { name: 'Create', exact: true }).last().click();
+  await expect(page.getByText('A Trip profile with this name already exists.')).toBeVisible();
+  await expect(tripProfileSwitcher(page)).toHaveAccessibleName('Trip profile: Default');
 });
