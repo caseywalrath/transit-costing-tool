@@ -354,14 +354,14 @@ describe('Decision 0093 item 1: blocked coverage for the default cost basis', ()
   it('reports a complete Blocking scenario with no rate entered (the rate does not matter)', () => {
     const summary = summarizeBlockedCoverage(blockedContext());
 
-    expect(summary).toEqual({ eligibleBlockCount: 1, excludedBlockCount: 0, unassignedTripCount: 0 });
+    expect(summary).toEqual({ sourceErrorCount: 0, eligibleBlockCount: 1, excludedBlockCount: 0, unassignedTripCount: 0 });
     expect(isBlockedBasisComplete(summary)).toBe(true);
   });
 
   it('is incomplete with one unassigned Trip, and the count is correct without a rate', () => {
     const summary = summarizeBlockedCoverage(blockedContext({ trips: [trip('trip-1'), trip('trip-2')] }));
 
-    expect(summary).toEqual({ eligibleBlockCount: 1, excludedBlockCount: 0, unassignedTripCount: 1 });
+    expect(summary).toEqual({ sourceErrorCount: 0, eligibleBlockCount: 1, excludedBlockCount: 0, unassignedTripCount: 1 });
     expect(isBlockedBasisComplete(summary)).toBe(false);
   });
 
@@ -372,14 +372,21 @@ describe('Decision 0093 item 1: blocked coverage for the default cost basis', ()
       blockSummaries: [summary(missingBoundaryBlock.id, { platformHours: undefined, complete: false, status: 'incomplete' })],
     }));
 
-    expect(counts).toEqual({ eligibleBlockCount: 0, excludedBlockCount: 1, unassignedTripCount: 0 });
+    expect(counts).toEqual({ sourceErrorCount: 0, eligibleBlockCount: 0, excludedBlockCount: 1, unassignedTripCount: 0 });
+    expect(isBlockedBasisComplete(counts)).toBe(false);
+  });
+
+  it('is incomplete when a Block is on a service day the Scenario no longer has, which makes the calculation invalid', () => {
+    const counts = summarizeBlockedCoverage(blockedContext({ blocks: [block('block-1', 'trip-1'), { ...block('block-2', 'trip-1'), serviceDayId: 'gone' }] }));
+
+    expect(counts.sourceErrorCount).toBeGreaterThan(0);
     expect(isBlockedBasisComplete(counts)).toBe(false);
   });
 
   it('is incomplete when the Blocking scenario has no Blocks, and the count is correct without a rate', () => {
     const summary = summarizeBlockedCoverage(blockedContext({ trips: [], blocks: [], blockSummaries: [] }));
 
-    expect(summary).toEqual({ eligibleBlockCount: 0, excludedBlockCount: 0, unassignedTripCount: 0 });
+    expect(summary).toEqual({ sourceErrorCount: 0, eligibleBlockCount: 0, excludedBlockCount: 0, unassignedTripCount: 0 });
     expect(isBlockedBasisComplete(summary)).toBe(false);
   });
 });

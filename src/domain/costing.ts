@@ -364,12 +364,27 @@ export function evaluateBlockEligibility(
 }
 
 export function calculateCosting(input: CostingCalculationInput): CostingCalculationResult {
-  const { scenario, blockingScenario, tripProfile, serviceDays, blocks, trips, blockSummaries, assumptions } = input;
+  const { scenario, serviceDays, blockSummaries, assumptions } = input;
   const findings = [
     ...validateCostingAssumptions(assumptions, scenario.id),
     ...validateAnnualServiceDays(serviceDays, scenario.id),
     ...validateRouteAnnualServiceDays(input.routes),
+    ...costingSourceFindings(input),
   ];
+  const serviceDayIds = new Set(serviceDays.map((day) => day.id));
+
+  const coverage = buildCoverage(input, serviceDayIds);
+  findings.push(...coverage.multiRouteFindings);
+  if (findings.some((finding) => finding.severity === 'error')) {
+    return makeResult(input, 'invalid', findings, coverage, [], [], []);
+  }
+  return calculateCoveredCosting(input, findings, coverage, blockSummaries);
+}
+
+/** The errors that make a blocked calculation invalid because its records do not belong together (shared with Decision 0093 item 1.1). */
+function costingSourceFindings(input: CostingCalculationContext): CostingFinding[] {
+  const { scenario, blockingScenario, tripProfile, serviceDays, blocks, trips } = input;
+  const findings: CostingFinding[] = [];
   if (blockingScenario.scenarioId !== scenario.id) findings.push(costingFinding('costing.blockingScenarioMismatch', 'error', 'blockingScenario', blockingScenario.id, 'scenarioId'));
   if (tripProfile.scenarioId !== scenario.id || tripProfile.id !== blockingScenario.tripProfileId) {
     findings.push(costingFinding('costing.tripProfileMismatch', 'error', 'tripProfile', tripProfile.id));
@@ -393,12 +408,11 @@ export function calculateCosting(input: CostingCalculationInput): CostingCalcula
       findings.push(costingFinding('costing.blockSourceMismatch', 'error', 'block', block.id, undefined, { serviceDayId: block.serviceDayId }));
     }
   }
+  return findings;
+}
 
-  const coverage = buildCoverage(input, serviceDayIds);
-  findings.push(...coverage.multiRouteFindings);
-  if (findings.some((finding) => finding.severity === 'error')) {
-    return makeResult(input, 'invalid', findings, coverage, [], [], []);
-  }
+function calculateCoveredCosting(input: CostingCalculationInput, findings: CostingFinding[], coverage: Coverage, blockSummaries: CostingCalculationInput['blockSummaries']): CostingCalculationResult {
+  const { blockingScenario, scenario, serviceDays, assumptions } = input;
 
   const eligibleBlockCount = coverage.eligibleBlockCount;
   if (eligibleBlockCount === 0) {
@@ -572,9 +586,12 @@ interface Coverage {
 }
 
 /** Decision 0093 item 1.1. The coverage counts of a Blocking scenario, read without the assumptions: the rate is not part of them. */
-export function summarizeBlockedCoverage(context: CostingCalculationContext): { eligibleBlockCount: number; excludedBlockCount: number; unassignedTripCount: number } {
+export interface BlockedCoverageSummary { sourceErrorCount: number; eligibleBlockCount: number; excludedBlockCount: number; unassignedTripCount: number }
+export function summarizeBlockedCoverage(context: CostingCalculationContext): BlockedCoverageSummary {
   const coverage = buildCoverage(context, new Set(context.serviceDays.map((day) => day.id)));
   return {
+    // Records that do not belong together make the blocked calculation invalid, so they count against completeness (Decision 0093 item 1.1).
+    sourceErrorCount: costingSourceFindings(context).length + coverage.multiRouteFindings.filter((finding) => finding.severity === 'error').length,
     eligibleBlockCount: coverage.eligibleBlockCount,
     excludedBlockCount: coverage.excludedBlockCount,
     unassignedTripCount: coverage.unassignedTripCount,
@@ -582,8 +599,8 @@ export function summarizeBlockedCoverage(context: CostingCalculationContext): { 
 }
 
 /** Decision 0093 item 1.1. A Blocking scenario is complete when it has eligible Blocks and no excluded Blocks or unassigned Trips. */
-export function isBlockedBasisComplete(summary: { eligibleBlockCount: number; excludedBlockCount: number; unassignedTripCount: number }): boolean {
-  return summary.eligibleBlockCount > 0 && summary.excludedBlockCount === 0 && summary.unassignedTripCount === 0;
+export function isBlockedBasisComplete(summary: BlockedCoverageSummary): boolean {
+  return summary.sourceErrorCount === 0 && summary.eligibleBlockCount > 0 && summary.excludedBlockCount === 0 && summary.unassignedTripCount === 0;
 }
 
 function buildCoverage(input: CostingCalculationContext, serviceDayIds: ReadonlySet<string>): Coverage {

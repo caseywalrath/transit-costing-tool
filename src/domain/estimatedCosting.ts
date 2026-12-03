@@ -294,7 +294,11 @@ function impliedCycles(directions: ImpliedDirectionService[], isLoop: (direction
       runningHours: outAndBack.reduce((sum, direction) => sum + hoursOf(direction), 0),
     });
   }
-  directions.filter((direction) => isLoop(direction.directionKey)).forEach((direction, index) => {
+  // Loops follow the Route's direction order (`sequence`), then the key, so rows and "Loop {n}" do not depend on generated IDs.
+  const sequenceOf = (key: string) => names.find((item) => item.id === key)?.sequence ?? Number.POSITIVE_INFINITY;
+  const loops = directions.filter((direction) => isLoop(direction.directionKey))
+    .sort((left, right) => sequenceOf(left.directionKey) - sequenceOf(right.directionKey) || left.directionKey.localeCompare(right.directionKey));
+  loops.forEach((direction, index) => {
     const name = names.find((item) => item.id === direction.directionKey)?.name?.trim();
     cycles.push({
       kind: 'loop',

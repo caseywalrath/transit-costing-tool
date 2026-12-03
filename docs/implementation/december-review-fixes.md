@@ -1,7 +1,7 @@
 # Implementation Plan: December 2026 Review Fixes
 
 - Decision: `docs/decisions/0093-december-review-fixes.md`
-- Status: Planned 2026-12-03. No package started.
+- Status: Implemented 2026-12-03 (closeout: `docs/implementation/december-review-fixes-closeout.md`)
 - Branch: `claude/exciting-ptolemy-8ag3bh`, or the branch the session names
 - Primary agent: Opus (architecture, integration review, visual checks, closeout)
 
@@ -260,4 +260,13 @@ Spec:
 
 Each package appends: date, package, commit hash, test summary lines, problems, and the recommended next package.
 
-- 2026-12-03: plan and Decision 0093 written (documentation only). Baseline not yet recorded; the first package records `pnpm typecheck` and the `pnpm test` count before it changes code.
+- 2026-12-03: plan and Decision 0093 written (documentation only), `25d8b35`.
+- 2026-12-03, orchestrated run (user approval). Baseline: typecheck passes, 2594 unit tests.
+  - DR4 `d85b41d` (Haiku): 2594 tests; costing-trip-profile-factors, costing-estimated 10 passed.
+  - DR6 `befd809` (Haiku): 2595 tests; build; 6 specs 25 passed.
+  - DR2 `5d43bdc` (Haiku): toolbar `flex-wrap` added (not in the plan; needed at 390 px); Opus fixed `workflow-section-layout`; G-DR2 screenshots sent.
+  - DR1 `824a91d` (Haiku): `ports.ts` added to the file list (`2ed1d62`); 2607 tests; 14 specs 80 passed; 5 costing tests choose Blocked explicitly.
+  - DR3 `6a95f12` (Sonnet): 2618 tests; full browser suite showed 7 DR3 and 2 DR1 spec failures, fixed by scoping locators to the list group and choosing Blocked; reruns 49 passed.
+  - DR5a `491337d` (Haiku): 2633 tests; Opus renamed the Costing source to `listRouteDirections` (Compare's sources already had a scenario-wide `listDirections`).
+  - DR5b `7ca96e6` (Sonnet): new spec passes; G-DR5b screenshots sent.
+  - DRX: see the closeout.

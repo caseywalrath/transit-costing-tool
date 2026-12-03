@@ -1,6 +1,6 @@
 # Decision 0093: December 2026 Review Fixes
 
-- Status: Accepted (user, 2026-12-03). Plan: `docs/implementation/december-review-fixes.md`.
+- Status: Accepted and implemented (2026-12-03). Plan: `docs/implementation/december-review-fixes.md`; closeout: `docs/implementation/december-review-fixes-closeout.md`.
 - Date: 2026-12-03
 - Amends: Decision 0081 item D5 (how the Costing cost basis is chosen), Decision 0063 (Vehicle requirement rows for loops), Decision 0016 (Trip profiles can be created empty), Decision 0062 item 5 (the Estimate factors panel names its Trip profile)
 - Related: Decisions 0051, 0077, 0082
@@ -20,12 +20,12 @@ The user reviewed the app on 2026-12-03 and raised six items. The agent's findin
 
 ### 1. Default cost basis
 
-1. A Blocking scenario is **complete** for this rule when its blocked calculation has at least one eligible Block, no excluded Blocks, and no unassigned Trips. The counts come from the blocked calculation's coverage. The rate and the other assumptions are not part of the rule.
+1. A Blocking scenario is **complete** for this rule when its blocked calculation would be valid (its records belong together) and has at least one eligible Block, no excluded Blocks, and no unassigned Trips. The counts come from the blocked calculation's coverage. The rate and the other assumptions are not part of the rule.
 2. The remembered choice (device-local, per Scenario, key `transit-costing-tool.costing-basis.v1`) has three readings:
    - `estimated`, or an older `estimated:{id}`: an explicit Estimated choice.
    - `blocked:{blockingScenarioId}`: an explicit Blocked choice that applies only to that Blocking scenario.
    - plain `blocked`, written between Decision 0081 and this decision: read as no choice.
-3. When Costing opens, or the Scenario, working Trip profile, or working Blocking scenario changes outside Costing, the basis is:
+3. The basis is resolved once per visit to Costing (and again when the Scenario changes). A Trip profile or Blocking scenario chosen while Costing is open keeps the visit's basis. Changes made on other tabs, such as assigning trips, count on the next visit. The basis is:
    - Estimated after an explicit Estimated choice;
    - Blocked after an explicit Blocked choice for the working Blocking scenario;
    - otherwise Blocked when the working Blocking scenario is complete, and Estimated when it is not.
@@ -56,7 +56,7 @@ The Estimate factors panel shows the subtitle "Trip profile {name}", naming the 
 ### 5. Vehicle requirement for loops
 
 1. A direction is a **loop** on a service day when every Pattern with Trips in that direction on that day starts and ends at the same Node (first and last pattern points by sequence). A legacy Pattern without a direction is its own direction for this test.
-2. A Route's directions on a day form **cycles**. Each loop direction is its own cycle. All other directions together form one out-and-back cycle. This is derived; nothing is stored.
+2. A Route's directions on a day form **cycles**. Each loop direction is its own cycle, listed in the Route's direction order. All other directions together form one out-and-back cycle. This is derived; nothing is stored.
 3. A cycle has a running time (the mean run of a loop, or the sum of the mean runs of the out-and-back directions), a headway (the loop's median headway, or the out-and-back directions' headway when they all share one), and its share of the Route's running hours.
 4. All cycles of a Route and day share that Route's one layover % (factors stay per Trip profile × Route × day, Decision 0077).
 5. Solving a Route and day with cycles *c* (running *r*, headway *h*, vehicles *v*) and layover *L*:
