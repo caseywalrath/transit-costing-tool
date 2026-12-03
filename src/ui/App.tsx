@@ -137,6 +137,8 @@ export function App({ service, tripService, blockingService, costingService, com
   // Decision 0081 (D5, D6): the Blocking scenario is one working choice for Trips, Blocking, and Costing, kept per Trip profile with the
   // memory Trips already used. The list is the Scenario's; a workspace that changes it reports back through `blockingScenariosChanged`.
   const [blockingScenarioList, setBlockingScenarioList] = useState<BlockingScenario[]>([]);
+  /** The Scenario whose Blocking scenarios `blockingScenarioList` holds; '' until the first list arrives (Decision 0093 item 1.6). */
+  const [blockingScenarioListFor, setBlockingScenarioListFor] = useState('');
   const [blockingScenarioListVersion, setBlockingScenarioListVersion] = useState(0);
   const [workspaceBlockingScenarioId, setWorkspaceBlockingScenarioIdState] = useState('');
   // Decision 0093 items 1.3 and 1.6: the basis of this visit to Costing. Until it is resolved, the Costing workspace is not shown, so it never
@@ -154,9 +156,7 @@ export function App({ service, tripService, blockingService, costingService, com
   }
   /** Decision 0093 item 1.4: Estimated stores `estimated`; Blocked stores `blocked:{working Blocking scenario}`. */
   function chooseCostBasisKind(kind: CostBasisKind) {
-    setCostBasisKind(kind);
-    if (costBasisVisit.current) costBasisVisit.current.provisional = false;
-    if (!scenarioId) return;
+    setCostBasisKind(kind);    if (!scenarioId) return;
     if (kind === 'estimated') rememberCostBasis(scenarioId, { kind: 'estimated' });
     else if (workspaceBlockingScenarioId) rememberCostBasis(scenarioId, { kind: 'blocked', blockingScenarioId: workspaceBlockingScenarioId });
   }
@@ -204,29 +204,29 @@ export function App({ service, tripService, blockingService, costingService, com
   useEffect(() => {
     if (!scenarioId) { setBlockingScenarioList([]); return; }
     let live = true;
-    void blockingService.listBlockingScenarios(scenarioId).then((next) => { if (!live) return; if (next.some((item) => item.id === awaitingBlockingList.current)) awaitingBlockingList.current = ''; setBlockingScenarioList(next); }).catch(() => undefined);
+    void blockingService.listBlockingScenarios(scenarioId).then((next) => { if (!live) return; if (next.some((item) => item.id === awaitingBlockingList.current)) awaitingBlockingList.current = ''; setBlockingScenarioList(next); setBlockingScenarioListFor(scenarioId); }).catch(() => { if (live) setBlockingScenarioListFor(scenarioId); });
     return () => { live = false; };
   }, [blockingService, scenarioId, blockingScenarioListVersion, restoreVersion]);
   // Decision 0093 item 1.3: resolved once per visit to Costing and when the Scenario changes. A Trip profile or Blocking scenario chosen
   // while Costing is open keeps the visit's basis, so the workspace stays mounted and the basis never changes without the planner choosing.
-  // The Blocking scenario counts only once it belongs to the working Trip profile (one render can pair a new profile with the old one).
-  // A basis chosen before the Blocking scenario list arrived is provisional and is resolved again once, when a valid one appears.
+  // It waits until the Scenario's Blocking scenario list has arrived and, when the working Trip profile has Blocking scenarios, until the
+  // working one belongs to that profile (one render can pair a new profile with the old one). It never resolves on a list still loading.
   const costingBlockingScenarioId = profileBlockingScenarios.some((item) => item.id === workspaceBlockingScenarioId) ? workspaceBlockingScenarioId : '';
-  const costBasisVisit = useRef<{ scenarioId: string; provisional: boolean } | undefined>(undefined);
+  const costBasisInputsReady = Boolean(scenarioId) && blockingScenarioListFor === scenarioId && (profileBlockingScenarios.length === 0 || Boolean(costingBlockingScenarioId));
+  const costBasisVisit = useRef<string | undefined>(undefined);
   useEffect(() => {
     if (activeTab !== 'costing') { costBasisVisit.current = undefined; setCostBasisKind(undefined); return; }
-    const visit = costBasisVisit.current;
-    if (visit && visit.scenarioId === scenarioId && !(visit.provisional && costingBlockingScenarioId)) return;
-    const remembered = scenarioId ? rememberedCostBasis(scenarioId) : undefined;
+    if (costBasisVisit.current === scenarioId || !costBasisInputsReady) return;
+    const remembered = rememberedCostBasis(scenarioId);
     const explicit = remembered?.kind === 'estimated' || (remembered?.kind === 'blocked' && remembered.blockingScenarioId === costingBlockingScenarioId);
-    const settle = (kind: CostBasisKind, provisional: boolean) => { costBasisVisit.current = { scenarioId, provisional }; setCostBasisKind(kind); };
-    if (!scenarioId || explicit || !costingBlockingScenarioId) { settle(resolveCostBasisKind(remembered, costingBlockingScenarioId, false), !explicit && !costingBlockingScenarioId); return; }
+    const settle = (kind: CostBasisKind) => { costBasisVisit.current = scenarioId; setCostBasisKind(kind); };
+    if (explicit || !costingBlockingScenarioId) { settle(resolveCostBasisKind(remembered, costingBlockingScenarioId, false)); return; }
     let live = true;
     void costingService.isBlockingScenarioComplete(scenarioId, costingBlockingScenarioId).catch(() => false).then((complete) => {
-      if (live) settle(resolveCostBasisKind(remembered, costingBlockingScenarioId, complete), false);
+      if (live) settle(resolveCostBasisKind(remembered, costingBlockingScenarioId, complete));
     });
     return () => { live = false; };
-  }, [activeTab, costingService, scenarioId, costingBlockingScenarioId]);
+  }, [activeTab, costingService, scenarioId, costingBlockingScenarioId, costBasisInputsReady]);
   // The remembered choice of the Trip profile, else its first Blocking scenario. A remembered one that no longer exists is replaced, and
   // the application says so once (rule N5: it reports only a change it made itself).
   const reportedBlockingFallbacks = useRef(new Set<string>());
