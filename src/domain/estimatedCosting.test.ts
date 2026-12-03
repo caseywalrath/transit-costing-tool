@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { summarizeBlockingScenario } from './blocking';
 import { calculateCosting, costingAppliedRates, type CostingAssumptionsInput } from './costing';
-import { calculateEstimatedCosting, formatEstimateFactorPercent, normalizeEstimateFactors, parseEstimateFactorPercent, resolveDayFactors, type EstimatedCostingInput } from './estimatedCosting';
+import { calculateEstimatedCosting, deriveImpliedService, formatEstimateFactorPercent, normalizeEstimateFactors, parseEstimateFactorPercent, resolveDayFactors, type EstimatedCostingInput } from './estimatedCosting';
 import { metadata } from './ids';
 import { createStandardServiceDays } from './serviceDays';
-import type { BlockingBlock, BlockingScenario, CostingEstimateFactors, RoutePattern, Scenario, ServiceDayDefinition, Trip, TripProfile } from './types';
+import type { BlockingBlock, BlockingScenario, CostingEstimateFactors, RouteDirection, RoutePattern, Scenario, ServiceDayDefinition, Trip, TripProfile } from './types';
 
 const stamp = '2026-01-01T00:00:00.000Z';
 const scenario: Scenario = { id: 'scenario', projectId: 'project', name: 'Alt', ...metadata(stamp) };
@@ -233,5 +233,80 @@ describe('parseEstimateFactorPercent and formatEstimateFactorPercent', () => {
     expect(formatEstimateFactorPercent(0.182346)).toBe('18.23');
     expect(formatEstimateFactorPercent(parseEstimateFactorPercent('17.8').fraction)).toBe('17.8');
     expect(formatEstimateFactorPercent(undefined)).toBe('');
+  });
+});
+
+describe('deriveImpliedService cycles (Decision 0093 item 5)', () => {
+  // A Pattern of the Route 'route' whose first and last points are at the given Nodes. A loop starts and ends at one Node (item 5.1).
+  const pattern = (id: string, directionId: string | undefined, first: string, last: string): RoutePattern => ({
+    id, scenarioId: scenario.id, routeId: 'route', name: id, ...(directionId ? { directionId } : {}),
+    points: [{ id: `${id}-a`, nodeId: first, sequence: 0, cumulativeMiles: 0 }, { id: `${id}-b`, nodeId: last, sequence: 1, cumulativeMiles: 2 }],
+    ...metadata(stamp),
+  });
+  const named = (id: string, name: string): RouteDirection => ({ id, scenarioId: scenario.id, routeId: 'route', name, sequence: 0, columns: [], ...metadata(stamp) });
+  /** `count` Trips of one Pattern every `headway` minutes from 9:00, each `run` minutes long. */
+  const tripsEvery = (patternId: string, count: number, headway: number, run: number): Trip[] => Array.from({ length: count }, (_, index) => {
+    const start = 9 * 3600 + index * headway * 60;
+    return trip(`${patternId}-${index}`, start, start + run * 60, 'weekday', { patternId });
+  });
+  const outAndIn = [pattern('out', 'outbound', 'A', 'B'), pattern('in', 'inbound', 'B', 'A')];
+  const clockwise = pattern('cw', 'clockwise', 'X', 'X');
+  const counter = pattern('ccw', 'counter', 'Y', 'Y');
+
+  it('is one out-and-back cycle for a Route with no loop direction, equal to the round trip and sharing one headway', () => {
+    const [route] = deriveImpliedService([...tripsEvery('out', 4, 15, 38), ...tripsEvery('in', 4, 15, 41)], outAndIn, 0.156, [], [named('outbound', 'Outbound'), named('inbound', 'Inbound')]);
+    expect(route.cycles).toHaveLength(1);
+    expect(route.cycles[0]).toMatchObject({ kind: 'outAndBack', directionKeys: ['inbound', 'outbound'], label: 'Out and back', headwaySeconds: 900 });
+    expect(route.cycles[0].runSeconds).toBe(route.roundTripRunSeconds);
+    expect(route.cycles[0].runningHours).toBeCloseTo(route.runningHours, 9);
+  });
+
+  it('makes each loop direction its own cycle, at its own headway, and names it from its direction', () => {
+    const [route] = deriveImpliedService([...tripsEvery('cw', 16, 30, 30), ...tripsEvery('ccw', 24, 20, 30)], [clockwise, counter], 0.2, [], [named('clockwise', 'Clockwise'), named('counter', 'Counter-clockwise')]);
+    expect(route.cycles.map((cycle) => [cycle.kind, cycle.label, cycle.runSeconds, cycle.headwaySeconds])).toEqual([
+      ['loop', 'Clockwise', 1800, 1800],
+      ['loop', 'Counter-clockwise', 1800, 1200],
+    ]);
+    expect(route.cycles[0].runningHours).toBeCloseTo(8, 9);
+    expect(route.cycles[1].runningHours).toBeCloseTo(12, 9);
+  });
+
+  it('labels a loop "Loop {n}" by its order among the loops when it has no name', () => {
+    const cycles = deriveImpliedService([...tripsEvery('cw', 4, 30, 30), ...tripsEvery('ccw', 4, 20, 30)], [clockwise, counter], 0.2, [], [named('clockwise', '  ')])[0].cycles;
+    expect(cycles.map((cycle) => cycle.label)).toEqual(['Loop 1', 'Loop 2']);
+  });
+
+  it('lists the out-and-back cycle first, then the loops, with a loop plus a non-loop direction', () => {
+    const cycles = deriveImpliedService([...tripsEvery('out', 4, 15, 38), ...tripsEvery('in', 4, 15, 41), ...tripsEvery('cw', 4, 30, 30)], [...outAndIn, clockwise], 0.2)[0].cycles;
+    expect(cycles.map((cycle) => cycle.kind)).toEqual(['outAndBack', 'loop']);
+    expect(cycles[0].directionKeys).toEqual(['inbound', 'outbound']);
+    expect(cycles[1].directionKeys).toEqual(['clockwise']);
+  });
+
+  it('treats a legacy Pattern without a Direction as its own direction', () => {
+    const legacyLoop = pattern('legacy', undefined, 'X', 'X');
+    const cycles = deriveImpliedService(tripsEvery('legacy', 3, 20, 30), [legacyLoop], 0.2)[0].cycles;
+    expect(cycles).toHaveLength(1);
+    expect(cycles[0]).toMatchObject({ kind: 'loop', directionKeys: ['legacy'], label: 'Loop 1', runSeconds: 1800 });
+  });
+
+  it('keeps a direction out of the loops when one of its Patterns does not return to its first Node, or the Pattern is unknown', () => {
+    const mixed = [pattern('loopy', 'mixed', 'X', 'X'), pattern('through', 'mixed', 'X', 'Z')];
+    const trips = [...tripsEvery('loopy', 4, 30, 30), ...tripsEvery('through', 4, 30, 30), ...tripsEvery('ghost', 2, 30, 30)];
+    const cycles = deriveImpliedService(trips, mixed, 0.2)[0].cycles;
+    expect(cycles.map((cycle) => [cycle.kind, cycle.directionKeys])).toEqual([['outAndBack', ['ghost', 'mixed']]]);
+  });
+
+  it('leaves the headway out of an out-and-back cycle whose directions have different headways', () => {
+    const cycles = deriveImpliedService([...tripsEvery('out', 4, 15, 38), ...tripsEvery('in', 4, 20, 41)], outAndIn, 0.2)[0].cycles;
+    expect(cycles).toHaveLength(1);
+    expect('headwaySeconds' in cycles[0]).toBe(false);
+  });
+
+  it('names the loops of each daily row of an estimated basis that carries the Directions', () => {
+    const result = estimate([...tripsEvery('cw', 4, 30, 30), ...tripsEvery('ccw', 4, 20, 30)], factors({ layoverFraction: 0.2 }), {
+      patterns: [clockwise, counter], directions: [named('clockwise', 'Clockwise'), named('counter', 'Counter-clockwise')],
+    });
+    expect(row(result, 'weekday').impliedService?.[0].cycles.map((cycle) => cycle.label)).toEqual(['Clockwise', 'Counter-clockwise']);
   });
 });

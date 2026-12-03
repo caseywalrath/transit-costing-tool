@@ -61,6 +61,25 @@ describe('Trip profile lifecycle', () => {
     expect(await repository.listBlocksForProfile(copied.id)).toEqual([]);
   });
 
+  it('creates an empty profile with no estimate factors, and refuses blank or duplicate names (Decision 0093 item 6)', async () => {
+    const repository = new InMemoryRouteDefinitionRepository();
+    await repository.saveProjectSnapshot(snapshot);
+    const service = new TripGenerationService(repository, () => '2026-02-01T00:00:00.000Z');
+
+    const created = await service.createTripProfile(scenario.id, '  Alternative  ');
+    expect(created).toMatchObject({ scenarioId: scenario.id, name: 'Alternative', createdAt: '2026-02-01T00:00:00.000Z' });
+    expect(created.sourceTripProfileId).toBeUndefined();
+    expect(await repository.getTripProfile(created.id)).toEqual(created);
+    expect(await repository.listTripsForProfile(created.id)).toEqual([]);
+    expect(await repository.listBlocksForProfile(created.id)).toEqual([]);
+    const records = await repository.getScenarioRecords(scenario.id);
+    expect((records?.costingAssumptions?.tripProfileEstimateFactors ?? []).filter((entry) => entry.tripProfileId === created.id)).toEqual([]);
+    await expect(service.createTripProfile(scenario.id, ' alternative ')).rejects.toThrow(/already exists/);
+    await expect(service.createTripProfile(scenario.id, 'DEFAULT')).rejects.toThrow(/already exists/);
+    await expect(service.createTripProfile(scenario.id, '   ')).rejects.toThrow('Enter a trip profile name.');
+    expect(await repository.listTripProfiles(scenario.id)).toHaveLength(2);
+  });
+
   it('renames profiles without changing their owned Trips and rejects duplicate names', async () => {
     const repository = new InMemoryRouteDefinitionRepository();
     await repository.saveProjectSnapshot(snapshot);

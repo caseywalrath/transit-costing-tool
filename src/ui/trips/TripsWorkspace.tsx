@@ -10,6 +10,7 @@ import { patternShortName } from '../../application/shortNames';
 import { userFacingError } from '../errorMessages';
 import { staleTripNotice, staleTripNoticeText, type StaleTripNotice } from '../staleTripReasons';
 import { readStoredRecord, storedText, storedTextMap } from '../preferences';
+import { sortByGroup, sortListItems, useListSort, useRecentUse } from '../listSort';
 import { singleFlight } from '../singleFlight';
 import { type RouteDefinitionApplication, type ScenarioRecords } from '../../application/routeDefinitionService';
 import { TripShiftStalePreviewError, type TripBlockImpact, type TripGenerationApplication } from '../../application/tripGenerationService';
@@ -96,7 +97,7 @@ export interface TripChangeUndo {
   undo(pointId: string): Promise<void>;
 }
 
-export function TripsWorkspace({ service, tripService, plannedFrequencyService, blockingService, aggregate, records, serviceDayId, directionId, tripProfileId, tripProfileBusy, tripPatternSelections, onTripPatternChange, onTripProfileChange, onTripProfileRename, onTripProfileCopy, onTripProfileDelete, onRegisterNavigationGuard, runtimeVersion, onRuntimeChanged, onError, pane, sharedControls = true, blockingScenarioId: sharedBlockingScenarioId, onBlockingScenarioChange, tripChangeUndo, blockingScenarioListVersion: sharedBlockingScenarioListVersion, onBlockingScenarioListChanged, onBeforeOpenEdit, onOpenEditChange, yieldToken, sharedSlots, viewOptions, onViewOptionsChange, sideBySideMenu, paneContext, crumbSlot }: { /** FX8: the newest trip change in view, and its undo. */ tripChangeUndo?: TripChangeUndo; /** Decision 0081 (D6): the header element that receives this screen's Blocking scenario level. */ crumbSlot?: HTMLElement | null; sharedSlots?: { context: HTMLElement | null; actions: HTMLElement | null }; viewOptions?: TripViewOptions; onViewOptionsChange?: (next: TripViewOptions) => void; sideBySideMenu?: SideBySideMenuItem; paneContext?: ReactNode; service: RouteDefinitionApplication; tripService: TripGenerationApplication; plannedFrequencyService: Pick<PlannedFrequencyService, 'getPlan' | 'previewBuildFromPlan' | 'comparePlan'>; blockingService: BlockingCommands & BlockingQueries; aggregate: RouteDefinitionAggregate; records: ScenarioRecords; serviceDayId: string; directionId: string; tripProfileId: string; tripProfileBusy: boolean; tripPatternSelections: Record<string, string>; onTripPatternChange: (key: string, id: string) => void; onTripProfileChange: (id: string) => void; onTripProfileRename: () => void; onTripProfileCopy: () => void; onTripProfileDelete: () => void; onRegisterNavigationGuard: (guard: RouteNavigationGuard | undefined) => void; runtimeVersion: number; onRuntimeChanged: () => void; onError: (error: unknown, fallback?: string) => void; pane?: { side: 'left' | 'right' }; sharedControls?: boolean; blockingScenarioId?: string; onBlockingScenarioChange?: (id: string) => void; blockingScenarioListVersion?: number; onBlockingScenarioListChanged?: () => void; onBeforeOpenEdit?: (start: () => void) => void; onOpenEditChange?: (open: boolean) => void; yieldToken?: number }) {
+export function TripsWorkspace({ service, tripService, plannedFrequencyService, blockingService, aggregate, records, serviceDayId, directionId, tripProfileId, tripProfileBusy, tripPatternSelections, onTripPatternChange, onTripProfileChange, onTripProfileRename, onTripProfileCopy, onTripProfileCreate, onTripProfileDelete, onRegisterNavigationGuard, runtimeVersion, onRuntimeChanged, onError, pane, sharedControls = true, blockingScenarioId: sharedBlockingScenarioId, onBlockingScenarioChange, tripChangeUndo, blockingScenarioListVersion: sharedBlockingScenarioListVersion, onBlockingScenarioListChanged, onBeforeOpenEdit, onOpenEditChange, yieldToken, sharedSlots, viewOptions, onViewOptionsChange, sideBySideMenu, paneContext, crumbSlot }: { /** FX8: the newest trip change in view, and its undo. */ tripChangeUndo?: TripChangeUndo; /** Decision 0081 (D6): the header element that receives this screen's Blocking scenario level. */ crumbSlot?: HTMLElement | null; sharedSlots?: { context: HTMLElement | null; actions: HTMLElement | null }; viewOptions?: TripViewOptions; onViewOptionsChange?: (next: TripViewOptions) => void; sideBySideMenu?: SideBySideMenuItem; paneContext?: ReactNode; service: RouteDefinitionApplication; tripService: TripGenerationApplication; plannedFrequencyService: Pick<PlannedFrequencyService, 'getPlan' | 'previewBuildFromPlan' | 'comparePlan'>; blockingService: BlockingCommands & BlockingQueries; aggregate: RouteDefinitionAggregate; records: ScenarioRecords; serviceDayId: string; directionId: string; tripProfileId: string; tripProfileBusy: boolean; tripPatternSelections: Record<string, string>; onTripPatternChange: (key: string, id: string) => void; onTripProfileChange: (id: string) => void; onTripProfileRename: () => void; onTripProfileCopy: () => void; /** Decision 0093 item 6: opens the New trip profile name dialog. */ onTripProfileCreate: () => void; onTripProfileDelete: () => void; onRegisterNavigationGuard: (guard: RouteNavigationGuard | undefined) => void; runtimeVersion: number; onRuntimeChanged: () => void; onError: (error: unknown, fallback?: string) => void; pane?: { side: 'left' | 'right' }; sharedControls?: boolean; blockingScenarioId?: string; onBlockingScenarioChange?: (id: string) => void; blockingScenarioListVersion?: number; onBlockingScenarioListChanged?: () => void; onBeforeOpenEdit?: (start: () => void) => void; onOpenEditChange?: (open: boolean) => void; yieldToken?: number }) {
   const days = sortServiceDays(records.serviceDays);
   const directions = orderDirections(aggregate.directions ?? []);
   // The Trips the last change wrote, marked in the table (Decision 0073). Cleared when the schedule, Route or Scenario changes.
@@ -853,17 +854,23 @@ export function TripsWorkspace({ service, tripService, plannedFrequencyService, 
   ];
   const tripProfiles = records.tripProfiles ?? [];
   const selectedTripProfile = tripProfiles.find((profile) => profile.id === tripProfileId);
+  // Decision 0093 item 3: both lists are sorted by the device's choice for their kind, shared with every other menu of that kind.
+  const recentUse = useRecentUse();
+  const [tripProfileSort, setTripProfileSort] = useListSort('tripProfile');
+  const [blockingScenarioSort, setBlockingScenarioSort] = useListSort('blockingScenario');
   const tripProfileMenu: MenuGroup[] = [
-    { label: 'Profiles', items: tripProfiles.map((profile) => ({ id: profile.id, label: profile.name, checked: profile.id === tripProfileId, disabled: tripProfileBusy, onSelect: () => requestShiftAndDraftScopeChange(() => onTripProfileChange(profile.id)) })) },
+    sortByGroup(tripProfileSort, setTripProfileSort),
+    { label: 'Profiles', items: sortListItems(tripProfiles, tripProfileSort, (profile) => profile.name, (profile) => profile.id, recentUse).map((profile) => ({ id: profile.id, label: profile.name, checked: profile.id === tripProfileId, disabled: tripProfileBusy, onSelect: () => requestShiftAndDraftScopeChange(() => onTripProfileChange(profile.id)) })) },
     { items: [
+      { id: 'new', label: 'New trip profile…', disabled: tripProfileBusy, onSelect: () => requestShiftAndDraftScopeChange(onTripProfileCreate) },
       { id: 'rename', label: 'Rename profile…', disabled: !tripProfileId || tripProfileBusy, onSelect: onTripProfileRename },
       { id: 'copy', label: 'Copy profile…', disabled: !tripProfileId || tripProfileBusy, onSelect: onTripProfileCopy },
       { id: 'delete', label: 'Delete profile…', destructive: true, disabled: !tripProfileId || tripProfileBusy, onSelect: onTripProfileDelete },
     ] },
   ];
-  const tripBlockingScenarioMenu: MenuGroup[] = [{ label: 'Blocking scenarios', items: [
+  const tripBlockingScenarioMenu: MenuGroup[] = [sortByGroup(blockingScenarioSort, setBlockingScenarioSort), { label: 'Blocking scenarios', items: [
     ...(!blockingScenarios.length || !tripBlockingScenarioId ? [{ id: 'none', label: 'No blocking scenario', checked: true, disabled: tripProfileBusy, onSelect: () => requestShiftScopeChange(() => setTripBlockingScenarioId('')) }] : []),
-    ...blockingScenarios.map((scenario) => ({ id: scenario.id, label: scenario.name, checked: scenario.id === tripBlockingScenarioId, disabled: tripProfileBusy, onSelect: () => requestShiftScopeChange(() => setTripBlockingScenarioId(scenario.id)) })),
+    ...sortListItems(blockingScenarios, blockingScenarioSort, (scenario) => scenario.name, (scenario) => scenario.id, recentUse).map((scenario) => ({ id: scenario.id, label: scenario.name, checked: scenario.id === tripBlockingScenarioId, disabled: tripProfileBusy, onSelect: () => requestShiftScopeChange(() => setTripBlockingScenarioId(scenario.id)) })),
   ] }, { items: [blockingScenarioCommands.items.create, blockingScenarioCommands.items.duplicate, blockingScenarioCommands.items.rename, blockingScenarioCommands.items.remove] }];
   const viewMenu: MenuGroup[] = [{ items: [
     { id: 'show-runtime-bands', label: 'Show runtime bands', checked: showRuntimeBands, kind: 'checkbox', onSelect: () => toggleViewOption('showRuntimeBands') },
@@ -976,13 +983,13 @@ export function TripsWorkspace({ service, tripService, plannedFrequencyService, 
       <header className="work-surface__header">
         <h2 className="work-surface__title"><button type="button" ref={runtimesToggleRef} className="disclosure" aria-expanded={runtimesOpen} aria-controls="runtimes-body" disabled={runtimesOpen && runtimeEditorState.dirty} title={runtimesOpen && runtimeEditorState.dirty ? 'Save or discard runtime edits first' : undefined} onClick={() => setRuntimesSectionOpen(!runtimesOpen)}><span aria-hidden="true" className="disclosure__arrow">{runtimesOpen ? '▾' : '▸'}</span>Runtimes</button></h2>
         <div className="work-surface__actions">
-          {runtimesOpen
-            ? <ContextField label="Pattern"><select value={patternId} disabled={tripProfileBusy} onChange={(event) => { const next = event.target.value; requestScopeChange(() => setPatternId(next)); }}>{patterns.map((pattern) => <option key={pattern.id} value={pattern.id}>{pattern.name}</option>)}</select></ContextField>
-            : <button type="button" onClick={() => setRuntimesSectionOpen(true)}>Edit runtimes</button>}
+          {!runtimesOpen && <button type="button" onClick={() => setRuntimesSectionOpen(true)}>Edit runtimes</button>}
         </div>
       </header>
       {runtimesOpen && <div className="work-surface__body runtimes-body" id="runtimes-body">
       <div className="runtimes-toolbar">
+        {/* Decision 0093 item 2.1: the Pattern select is the first control, so the open option list extends over the panel. */}
+        <ContextField label="Pattern"><select value={patternId} title={selectedPattern?.name} disabled={tripProfileBusy} onChange={(event) => { const next = event.target.value; requestScopeChange(() => setPatternId(next)); }}>{patterns.map((pattern) => <option key={pattern.id} value={pattern.id}>{pattern.name}</option>)}</select></ContextField>
         <MenuButton fieldLabel="Runtime profile" label={selectedProfile?.name ?? 'Select profile'} menuLabel="Runtime profile" groups={runtimeProfileMenu} disabled={loading || tripProfileBusy} menuAlign="start" />
         <MenuButton label="Actions" menuLabel="Runtime actions" groups={[
           { label: 'Calculation method (whole route)', items: [

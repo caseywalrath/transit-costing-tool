@@ -15,7 +15,8 @@ const pane = (page: Page, direction: string) => page.locator(`[aria-label="${dir
 /** The names listed in the Trips Blocking scenario menu. Opens the menu and closes it with Escape. */
 async function tripsScenarioNames(page: Page): Promise<string[]> {
   await openMenu(page, trigger(page), 'Blocking scenario');
-  const names = await menu(page).getByRole('menuitemradio').allTextContents();
+  // Decision 0093 item 3: read the Blocking scenarios group, not the "Sort by" group above it.
+  const names = await menu(page).locator('.action-menu-group', { has: page.locator('.action-menu-label', { hasText: 'Blocking scenarios' }) }).getByRole('menuitemradio').allTextContents();
   await page.keyboard.press('Escape');
   // A checked item carries a check mark in its text, so it is removed before the names are compared.
   return names.map((name) => name.replace(/^✓/, '').trim()).sort();

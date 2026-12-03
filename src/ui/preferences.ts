@@ -78,12 +78,32 @@ export function sideBySideDirectionIds(directions: ReadonlyArray<{ id: string; s
 /** Decision 0081 (D5): Costing costs the working Blocking scenario (blocked) or the working Trip profile (estimated), chosen per Scenario. */
 export type CostBasisKind = 'blocked' | 'estimated';
 export const COST_BASIS_KIND_KEY = 'transit-costing-tool.costing-basis.v1';
-/** The kind remembered for a Scenario. A value stored before Decision 0081 ("estimated:{id}" or "blocked:{id}") keeps its kind. */
-export function rememberedCostBasisKind(scenarioId: string): CostBasisKind {
-  return storedText(readStoredRecord(COST_BASIS_KIND_KEY)[scenarioId])?.startsWith('estimated') ? 'estimated' : 'blocked';
+/** Decision 0093 item 1.2. The explicit choice remembered for a Scenario. `undefined` is no choice. */
+export type RememberedCostBasis = { kind: 'estimated' } | { kind: 'blocked'; blockingScenarioId: string };
+/**
+ * The choice remembered for a Scenario. `estimated` and an older `estimated:{id}` are Estimated. `blocked:{id}` is Blocked for that
+ * Blocking scenario only. A plain `blocked` (written between Decision 0081 and Decision 0093), a missing value, and anything else are no choice.
+ */
+export function rememberedCostBasis(scenarioId: string): RememberedCostBasis | undefined {
+  const value = storedText(readStoredRecord(COST_BASIS_KIND_KEY)[scenarioId]);
+  if (value === undefined) return undefined;
+  if (value === 'estimated' || value.startsWith('estimated:')) return { kind: 'estimated' };
+  if (value.startsWith('blocked:') && value.length > 'blocked:'.length) return { kind: 'blocked', blockingScenarioId: value.slice('blocked:'.length) };
+  return undefined;
 }
-export function rememberCostBasisKind(scenarioId: string, kind: CostBasisKind) {
-  try { localStorage.setItem(COST_BASIS_KIND_KEY, JSON.stringify({ ...readStoredRecord(COST_BASIS_KIND_KEY), [scenarioId]: kind })); } catch { /* UI preference only. */ }
+/** Stores the explicit choice: `estimated`, or `blocked:{blockingScenarioId}`. */
+export function rememberCostBasis(scenarioId: string, choice: RememberedCostBasis) {
+  const stored = choice.kind === 'estimated' ? 'estimated' : `blocked:${choice.blockingScenarioId}`;
+  try { localStorage.setItem(COST_BASIS_KIND_KEY, JSON.stringify({ ...readStoredRecord(COST_BASIS_KIND_KEY), [scenarioId]: stored })); } catch { /* UI preference only. */ }
+}
+/**
+ * Decision 0093 item 1.3. The basis when Costing opens or its context changes. An explicit Estimated choice wins; then an explicit Blocked
+ * choice for the working Blocking scenario; otherwise Blocked when that Blocking scenario is complete, and Estimated when it is not.
+ */
+export function resolveCostBasisKind(remembered: RememberedCostBasis | undefined, workingBlockingScenarioId: string, complete: boolean): CostBasisKind {
+  if (remembered?.kind === 'estimated') return 'estimated';
+  if (remembered?.kind === 'blocked' && remembered.blockingScenarioId === workingBlockingScenarioId) return 'blocked';
+  return complete ? 'blocked' : 'estimated';
 }
 
 // The Compare tab's choices (Decision 0091 item 3): per-device convenience state kept for each Project, never Scenario data and never in
@@ -158,4 +178,39 @@ export function readWorkingContext(storage?: StorageReader): WorkingContext {
 
 export function writeWorkingContext(context: WorkingContext) {
   try { localStorage.setItem(WORKING_CONTEXT_KEY, JSON.stringify(context)); } catch { /* Storage is a convenience only. */ }
+}
+
+// List sorting (Decision 0093 item 3): per-device convenience state, never Scenario data and never in backups.
+export type ListKind = 'project' | 'scenario' | 'tripProfile' | 'blockingScenario';
+export type ListSortMode = 'name' | 'recent';
+export const LIST_KINDS: readonly ListKind[] = ['project', 'scenario', 'tripProfile', 'blockingScenario'];
+/** Decision 0093 item 3.4: one sort choice per list kind, shared by every menu that lists that kind. */
+export const LIST_SORT_KEY = 'transit-costing-tool.list-sort.v1';
+/** Decision 0093 item 3.3: the time this device last made an item the working item, by item ID. */
+export const RECENT_USE_KEY = 'transit-costing-tool.recent-use.v1';
+export const RECENT_USE_LIMIT = 300;
+
+/** The stored sort choice for every list kind. A missing or unknown value is `name`. */
+export function readListSort(storage?: StorageReader): Record<ListKind, ListSortMode> {
+  const stored = readStoredRecord(LIST_SORT_KEY, storage);
+  return { project: stored.project === 'recent' ? 'recent' : 'name', scenario: stored.scenario === 'recent' ? 'recent' : 'name', tripProfile: stored.tripProfile === 'recent' ? 'recent' : 'name', blockingScenario: stored.blockingScenario === 'recent' ? 'recent' : 'name' };
+}
+export function writeListSort(kind: ListKind, mode: ListSortMode) {
+  try { localStorage.setItem(LIST_SORT_KEY, JSON.stringify({ ...readListSort(), [kind]: mode })); } catch { /* Storage is a convenience only. */ }
+}
+
+/** The stored use times. An entry whose time is not a valid date string is dropped. */
+export function readRecentUse(storage?: StorageReader): Record<string, string> {
+  const stored = readStoredRecord(RECENT_USE_KEY, storage);
+  const entries = Object.entries(stored).filter((entry): entry is [string, string] => typeof entry[1] === 'string' && !Number.isNaN(Date.parse(entry[1])));
+  return Object.fromEntries(entries);
+}
+/** Marks `id` as used at `now` and keeps the 300 newest entries. */
+export function recordRecentUse(id: string, now: Date = new Date()) {
+  if (!id) return;
+  try {
+    const next = { ...readRecentUse(), [id]: now.toISOString() };
+    const newest = Object.entries(next).sort((a, b) => Date.parse(b[1]) - Date.parse(a[1]) || (a[0] < b[0] ? -1 : 1)).slice(0, RECENT_USE_LIMIT);
+    localStorage.setItem(RECENT_USE_KEY, JSON.stringify(Object.fromEntries(newest)));
+  } catch { /* Storage is a convenience only. */ }
 }

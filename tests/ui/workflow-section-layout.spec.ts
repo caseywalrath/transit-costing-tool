@@ -23,9 +23,11 @@ test('uses one header action layer, and Shift opens in the selection bar', async
   await expect(drawer).toBeVisible();
 
   await expect(sections).toHaveCount(2);
-  // Runtimes (open): the Pattern selector is the header action; the profile menu and Actions are on the line below it (UR-14: no Close).
+  // Runtimes (open): the header holds only the title; the toolbar starts with the Pattern selector, then the profile menu and Actions
+  // (Decision 0093 item 2; UR-14: no Close).
   await expect(runtimeSection.getByRole('button', { name: 'Runtimes', exact: true })).toHaveAttribute('aria-expanded', 'true');
-  await expect(runtimeActions.getByLabel('Pattern')).toBeVisible();
+  await expect(runtimeActions.getByRole('button')).toHaveCount(0);
+  await expect(runtimeSection.locator('.runtimes-toolbar').getByLabel('Pattern')).toBeVisible();
   await expect(runtimeSection.locator('.runtimes-toolbar').getByRole('button')).toHaveText(['Default ▾', '']);
   // Trips: the profile and Blocking scenario menus follow the title; View, Add trip, Build trips…, and Actions sit at the right.
   await expect(tripsSection.locator('.work-surface__context').getByRole('button')).toHaveCount(0);

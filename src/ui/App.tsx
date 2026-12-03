@@ -10,7 +10,8 @@ import { CostingWorkspace } from './costing/CostingWorkspace';
 import { CompareWorkspace, type CompareApplication } from './compare/CompareWorkspace';
 import { MenuButton, type MenuGroup } from './MenuButton';
 import { userFacingError } from './errorMessages';
-import { rememberCostBasisKind, rememberedCostBasisKind, type CostBasisKind } from './preferences';
+import { recordUse, sortByGroup, sortListItems, useListSort, useRecentUse } from './listSort';
+import { rememberCostBasis, rememberedCostBasis, resolveCostBasisKind, type CostBasisKind } from './preferences';
 import { rememberTripBlockingScenario, rememberedTripBlockingScenarios } from './trips/TripsWorkspace';
 import { ContextCrumb } from './shell/AppHeader';
 import { type ContextLevel } from './shared/ContextStamp';
@@ -136,9 +137,13 @@ export function App({ service, tripService, blockingService, costingService, com
   // Decision 0081 (D5, D6): the Blocking scenario is one working choice for Trips, Blocking, and Costing, kept per Trip profile with the
   // memory Trips already used. The list is the Scenario's; a workspace that changes it reports back through `blockingScenariosChanged`.
   const [blockingScenarioList, setBlockingScenarioList] = useState<BlockingScenario[]>([]);
+  /** The Scenario whose Blocking scenarios `blockingScenarioList` holds; '' until the first list arrives (Decision 0093 item 1.6). */
+  const [blockingScenarioListFor, setBlockingScenarioListFor] = useState('');
   const [blockingScenarioListVersion, setBlockingScenarioListVersion] = useState(0);
   const [workspaceBlockingScenarioId, setWorkspaceBlockingScenarioIdState] = useState('');
-  const [costBasisKind, setCostBasisKindState] = useState<CostBasisKind>('blocked');
+  // Decision 0093 items 1.3 and 1.6: the basis of this visit to Costing. Until it is resolved, the Costing workspace is not shown, so it never
+  // opens on one basis and then changes.
+  const [costBasisKind, setCostBasisKind] = useState<CostBasisKind | undefined>();
   const [crumbSlot, setCrumbSlot] = useState<HTMLElement | null>(null);
   const blockingScenariosChanged = () => setBlockingScenarioListVersion((current) => current + 1);
   const profileBlockingScenarios = blockingScenarioList.filter((item) => item.tripProfileId === workspaceTripProfileId);
@@ -149,7 +154,12 @@ export function App({ service, tripService, blockingService, costingService, com
     if (id && scenarioId && workspaceTripProfileId) rememberTripBlockingScenario(scenarioId, workspaceTripProfileId, id);
     if (id && !blockingScenarioList.some((item) => item.id === id)) { awaitingBlockingList.current = id; blockingScenariosChanged(); }
   }
-  function chooseCostBasisKind(kind: CostBasisKind) { setCostBasisKindState(kind); if (scenarioId) rememberCostBasisKind(scenarioId, kind); }
+  /** Decision 0093 item 1.4: Estimated stores `estimated`; Blocked stores `blocked:{working Blocking scenario}`. */
+  function chooseCostBasisKind(kind: CostBasisKind) {
+    setCostBasisKind(kind);    if (!scenarioId) return;
+    if (kind === 'estimated') rememberCostBasis(scenarioId, { kind: 'estimated' });
+    else if (workspaceBlockingScenarioId) rememberCostBasis(scenarioId, { kind: 'blocked', blockingScenarioId: workspaceBlockingScenarioId });
+  }
   const undoProjectRef = useRef(projectId); undoProjectRef.current = projectId;
   // FX8: the Trips menu offers the newest restorable trip change made in the Route, Day, and Trip profile in view.
   const tripChangeUndo: TripChangeUndo | undefined = restorePoints ? {
@@ -194,10 +204,29 @@ export function App({ service, tripService, blockingService, costingService, com
   useEffect(() => {
     if (!scenarioId) { setBlockingScenarioList([]); return; }
     let live = true;
-    void blockingService.listBlockingScenarios(scenarioId).then((next) => { if (!live) return; if (next.some((item) => item.id === awaitingBlockingList.current)) awaitingBlockingList.current = ''; setBlockingScenarioList(next); }).catch(() => undefined);
+    void blockingService.listBlockingScenarios(scenarioId).then((next) => { if (!live) return; if (next.some((item) => item.id === awaitingBlockingList.current)) awaitingBlockingList.current = ''; setBlockingScenarioList(next); setBlockingScenarioListFor(scenarioId); }).catch(() => { if (live) setBlockingScenarioListFor(scenarioId); });
     return () => { live = false; };
   }, [blockingService, scenarioId, blockingScenarioListVersion, restoreVersion]);
-  useEffect(() => { if (scenarioId) setCostBasisKindState(rememberedCostBasisKind(scenarioId)); }, [scenarioId]);
+  // Decision 0093 item 1.3: resolved once per visit to Costing and when the Scenario changes. A Trip profile or Blocking scenario chosen
+  // while Costing is open keeps the visit's basis, so the workspace stays mounted and the basis never changes without the planner choosing.
+  // It waits until the Scenario's Blocking scenario list has arrived and, when the working Trip profile has Blocking scenarios, until the
+  // working one belongs to that profile (one render can pair a new profile with the old one). It never resolves on a list still loading.
+  const costingBlockingScenarioId = profileBlockingScenarios.some((item) => item.id === workspaceBlockingScenarioId) ? workspaceBlockingScenarioId : '';
+  const costBasisInputsReady = Boolean(scenarioId) && blockingScenarioListFor === scenarioId && (profileBlockingScenarios.length === 0 || Boolean(costingBlockingScenarioId));
+  const costBasisVisit = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (activeTab !== 'costing') { costBasisVisit.current = undefined; setCostBasisKind(undefined); return; }
+    if (costBasisVisit.current === scenarioId || !costBasisInputsReady) return;
+    const remembered = rememberedCostBasis(scenarioId);
+    const explicit = remembered?.kind === 'estimated' || (remembered?.kind === 'blocked' && remembered.blockingScenarioId === costingBlockingScenarioId);
+    const settle = (kind: CostBasisKind) => { costBasisVisit.current = scenarioId; setCostBasisKind(kind); };
+    if (explicit || !costingBlockingScenarioId) { settle(resolveCostBasisKind(remembered, costingBlockingScenarioId, false)); return; }
+    let live = true;
+    void costingService.isBlockingScenarioComplete(scenarioId, costingBlockingScenarioId).catch(() => false).then((complete) => {
+      if (live) settle(resolveCostBasisKind(remembered, costingBlockingScenarioId, complete));
+    });
+    return () => { live = false; };
+  }, [activeTab, costingService, scenarioId, costingBlockingScenarioId, costBasisInputsReady]);
   // The remembered choice of the Trip profile, else its first Blocking scenario. A remembered one that no longer exists is replaced, and
   // the application says so once (rule N5: it reports only a change it made itself).
   const reportedBlockingFallbacks = useRef(new Set<string>());
@@ -217,6 +246,17 @@ export function App({ service, tripService, blockingService, costingService, com
       setNotice((current) => current ?? { kind: 'info', text: `The blocking scenario open last time is no longer in this trip profile. ${next.name} is open.` });
     }
   }, [blockingScenarioList, scenarioId, workspaceTripProfileId, workspaceBlockingScenarioId]);
+  // Decision 0093 item 3.3: the open Project and Scenario, the working Trip profile, and the working Blocking scenario count as used.
+  useEffect(() => { if (projectId) recordUse(projectId); }, [projectId]);
+  useEffect(() => { if (scenarioId) recordUse(scenarioId); }, [scenarioId]);
+  useEffect(() => { if (workspaceTripProfileId) recordUse(workspaceTripProfileId); }, [workspaceTripProfileId]);
+  useEffect(() => { if (workspaceBlockingScenarioId) recordUse(workspaceBlockingScenarioId); }, [workspaceBlockingScenarioId]);
+  const recentUse = useRecentUse();
+  const [projectSort, setProjectSort] = useListSort('project');
+  const [scenarioSort, setScenarioSort] = useListSort('scenario');
+  const [tripProfileSort, setTripProfileSort] = useListSort('tripProfile');
+  const [blockingScenarioSort, setBlockingScenarioSort] = useListSort('blockingScenario');
+  const byIdAndName = <T extends { id: string; name: string }>(items: readonly T[], mode: 'name' | 'recent') => sortListItems(items, mode, (item) => item.name, (item) => item.id, recentUse);
   function requestUndo(pointId: string) { requestRouteNavigation(() => { void undo(pointId); }); }
   useEffect(() => service.subscribeToSaveStatus(setSaveStatus), [service]);
   useEffect(() => session?.subscribeToSessionStatus(setSessionStatus), [session]);
@@ -432,6 +472,14 @@ export function App({ service, tripService, blockingService, costingService, com
     catch (error) { showError(error, 'Unable to copy trip profile.'); }
     finally { setTripProfileBusy(false); }
   }
+  /** Decision 0093 item 6. The new profile has no Trips and becomes the working Trip profile. */
+  async function createTripProfile(name: string) {
+    if (!records) return;
+    setTripProfileBusy(true);
+    try { const created = await tripService.createTripProfile(scenarioId, name); await reload(projectId, scenarioId, routeId); setWorkspaceTripProfileId(created.id); }
+    catch (error) { showError(error, 'Unable to create trip profile.'); }
+    finally { setTripProfileBusy(false); }
+  }
   function deleteTripProfile() {
     const profile = records?.tripProfiles?.find((item) => item.id === workspaceTripProfileId);
     if (!profile) return;
@@ -457,8 +505,9 @@ export function App({ service, tripService, blockingService, costingService, com
     { items: [{ id: 'ctx-delete', label: 'Delete project…', destructive: true, onSelect: () => project.id === projectId ? requestRouteNavigation(() => deleteProject(project)) : deleteProject(project) }] },
   ];
   const projectActions: MenuGroup[] = [
+    sortByGroup(projectSort, setProjectSort),
     { label: 'Projects', items: [
-      ...projects.map((project) => ({ id: `project-${project.id}`, label: project.name, checked: project.id === projectId, wrapLabel: true, onSelect: () => openProject(project), contextGroups: () => projectContextGroups(project), contextHeading: project.name })),
+      ...byIdAndName(projects, projectSort).map((project) => ({ id: `project-${project.id}`, label: project.name, checked: project.id === projectId, wrapLabel: true, onSelect: () => openProject(project), contextGroups: () => projectContextGroups(project), contextHeading: project.name })),
       { id: 'new-project', label: 'New project…', onSelect: () => setNameDialog({ title: 'New project', submitLabel: 'New project',action: createNewProject }) },
       { id: 'new-project-gtfs', label: 'New project from GTFS feed…', disabled: !gtfsImportService, onSelect: () => requestRouteNavigation(() => setGtfsImportLevel('A')) },
     ] },
@@ -487,8 +536,9 @@ export function App({ service, tripService, blockingService, costingService, com
     { items: [{ id: 'ctx-delete', label: 'Delete scenario…', destructive: true, onSelect: () => scenario.id === scenarioId ? requestRouteNavigation(() => deleteScenario(scenario)) : deleteScenario(scenario) }] },
   ];
   const scenarioActions: MenuGroup[] = [
+    sortByGroup(scenarioSort, setScenarioSort),
     { label: 'Scenarios', items: [
-      ...scenarios.map((scenario) => ({ id: `scenario-${scenario.id}`, label: scenario.name, checked: scenario.id === scenarioId, wrapLabel: true, onSelect: () => openScenario(scenario), contextGroups: () => scenarioContextGroups(scenario), contextHeading: scenario.name })),
+      ...byIdAndName(scenarios, scenarioSort).map((scenario) => ({ id: `scenario-${scenario.id}`, label: scenario.name, checked: scenario.id === scenarioId, wrapLabel: true, onSelect: () => openScenario(scenario), contextGroups: () => scenarioContextGroups(scenario), contextHeading: scenario.name })),
       { id: 'new-scenario', label: 'New scenario…', disabled: !records, onSelect: () => setNameDialog({ title: 'New scenario', label: 'Scenario name', submitLabel: 'Create scenario', action: addScenario }) },
       { id: 'new-scenario-gtfs', label: 'New scenario from GTFS feed…', disabled: !records || !gtfsImportService, onSelect: () => requestRouteNavigation(() => setGtfsImportLevel('B')) },
     ] },
@@ -553,9 +603,12 @@ export function App({ service, tripService, blockingService, costingService, com
   const selectedTripProfile = tripProfileList.find((profile) => profile.id === workspaceTripProfileId);
   const openTripProfileRename = () => setNameDialog({ title: 'Rename trip profile', label: 'Name', initialValue: selectedTripProfile?.name, submitLabel: 'Rename', action: renameTripProfile });
   const openTripProfileCopy = () => setNameDialog({ title: 'Copy trip profile', label: 'Name', initialValue: `${selectedTripProfile?.name ?? ''} Copy`, submitLabel: 'Copy', action: copyTripProfile });
+  const openTripProfileNew = () => setNameDialog({ title: 'New trip profile', label: 'Name', submitLabel: 'Create', action: createTripProfile });
   const tripProfileMenu: MenuGroup[] = [
-    { label: 'Profiles', items: tripProfileList.map((profile) => ({ id: profile.id, label: profile.name, checked: profile.id === workspaceTripProfileId, disabled: tripProfileBusy, onSelect: () => { if (profile.id !== workspaceTripProfileId) requestRouteNavigation(() => setWorkspaceTripProfileId(profile.id)); } })) },
+    sortByGroup(tripProfileSort, setTripProfileSort),
+    { label: 'Profiles', items: byIdAndName(tripProfileList, tripProfileSort).map((profile) => ({ id: profile.id, label: profile.name, checked: profile.id === workspaceTripProfileId, disabled: tripProfileBusy, onSelect: () => { if (profile.id !== workspaceTripProfileId) requestRouteNavigation(() => setWorkspaceTripProfileId(profile.id)); } })) },
     { items: [
+      { id: 'new', label: 'New trip profile…', disabled: tripProfileBusy, onSelect: () => requestRouteNavigation(openTripProfileNew) },
       { id: 'rename', label: 'Rename profile…', disabled: !selectedTripProfile || tripProfileBusy, onSelect: openTripProfileRename },
       { id: 'copy', label: 'Copy profile…', disabled: !selectedTripProfile || tripProfileBusy, onSelect: openTripProfileCopy },
       { id: 'delete', label: 'Delete profile…', destructive: true, disabled: !selectedTripProfile || tripProfileBusy, onSelect: () => requestRouteNavigation(deleteTripProfile) },
@@ -563,7 +616,11 @@ export function App({ service, tripService, blockingService, costingService, com
   ];
   const showContextLevels = Boolean(records) && (activeTab === 'trips' || activeTab === 'blocking' || activeTab === 'costing') && tripProfileList.length > 0;
   const selectedBlockingScenario = profileBlockingScenarios.find((item) => item.id === workspaceBlockingScenarioId);
-  const costingBlockingMenu: MenuGroup[] = [{ label: 'Blocking scenarios', items: profileBlockingScenarios.map((item) => ({ id: item.id, label: item.name, checked: item.id === workspaceBlockingScenarioId, onSelect: () => requestRouteNavigation(() => setWorkspaceBlockingScenarioId(item.id)) })) }];
+  const costingBlockingMenu: MenuGroup[] = [sortByGroup(blockingScenarioSort, setBlockingScenarioSort), { label: 'Blocking scenarios', items: byIdAndName(profileBlockingScenarios, blockingScenarioSort).map((item) => ({ id: item.id, label: item.name, checked: item.id === workspaceBlockingScenarioId, onSelect: () => requestRouteNavigation(() => {
+    // Decision 0093 item 1.4: while the basis is Blocked, the new Blocking scenario is stored as the explicit Blocked choice.
+    if (costBasisKind === 'blocked' && scenarioId) rememberCostBasis(scenarioId, { kind: 'blocked', blockingScenarioId: item.id });
+    setWorkspaceBlockingScenarioId(item.id);
+  }) })) }];
   const contextCrumbs = showContextLevels ? <>
     <ContextCrumb><Switcher kind="Trip profile" name={selectedTripProfile?.name ?? ''} groups={tripProfileMenu} identity={tripProfileList.length > 1} disabled={tripProfileBusy} /></ContextCrumb>
     {/* The level stays in place on Estimated, disabled, so the header does not shift when the basis changes. */}
@@ -579,7 +636,7 @@ export function App({ service, tripService, blockingService, costingService, com
     {notice && <div className={`notice ${notice.kind}`} role="status"><span className="notice__text">{notice.text}{notice.detail && <span className="notice__detail">{notice.detail}</span>}</span>{notice.undoId && <button type="button" className="notice__action" onClick={() => requestUndo(notice.undoId!)}>Undo</button>}{notice.action && <button type="button" className="notice__action" onClick={notice.action.onSelect}>{notice.action.label}</button>}<button onClick={() => setNotice(undefined)} aria-label="Dismiss message">×</button></div>}
     {undoHistoryOpen && restorePoints && <UndoHistoryDialog projectId={projectId} list={listRestorePoints} onRestore={async (point) => requestUndo(point.id)} onClose={() => setUndoHistoryOpen(false)} />}
     {!records ? loadFailed ? null : <section className="empty-state empty-project"><h1>No project</h1><p>Data is stored in this browser. A new project includes one scenario and four service days.</p><div className="empty-state__actions"><button type="button" className="primary" onClick={() => setNameDialog({ title: 'New project', submitLabel: 'New project', action: createNewProject })}>New project…</button><button type="button" onClick={() => importRef.current?.click()}>Restore from backup…</button>{deletedProjectRestorable && <button type="button" onClick={() => setUndoHistoryOpen(true)}>Restore deleted project…</button>}</div></section> : <WorkspaceErrorBoundary resetKey={`${activeTab}:${scenarioId}:${routeId}`} screen={activeTab === 'route' ? 'Route' : activeTab === 'trips' ? 'Trips' : activeTab === 'blocking' ? 'Blocking' : activeTab === 'compare' ? 'Compare' : 'Costing'}>
-      {activeTab === 'compare' && compareService ? <CompareWorkspace key={`compare-${projectId}-${restoreVersion}`} compareService={compareService} projectId={projectId} appScenarioId={scenarioId} appTripProfileId={workspaceTripProfileId} onError={(error, fallback) => showError(error, fallback ?? 'Unable to compare scenarios.')} /> : activeTab === 'costing' && records ? <CostingWorkspace key={`costing-${restoreVersion}`} tripProfileId={workspaceTripProfileId} blockingScenarioId={workspaceBlockingScenarioId} basisKind={costBasisKind} onBasisKindChange={chooseCostBasisKind} scopeSlot={scopeSlot} costingService={costingService} scenario={records.scenario} projectName={selectedProject?.name ?? ''} serviceDays={records.serviceDays} tripProfiles={records.tripProfiles ?? []} routes={records.routes} onRegisterNavigationGuard={(guard) => { costingNavigationGuard.current = guard; }} onError={(error, fallback) => showError(error, fallback ?? 'Unable to update Costing.')} /> : aggregate ? <><div hidden={activeTab !== 'route'}><RouteWorkspace key={aggregate.route.id} service={service} aggregate={aggregate} findings={findings} selectedPatternId={selectedPatternId} segmentMiles={(pattern, index) => service.getSegmentMiles(pattern, index)} onRoute={saveRouteField} onRenameDirection={renameDirection} onServiceDay={updateServiceDay} serviceDays={records.serviceDays} onCommitted={acceptRouteEdit} onDeletePattern={deleteSelectedPattern} onSelectPattern={setSelectedPatternId} onRegisterNavigationGuard={(guard) => { routeNavigationGuard.current = guard; }} onError={(error) => showError(error, 'Unable to save route changes.')} plannedFrequencyService={plannedFrequencyService} tripProfileId={workspaceTripProfileId} active={activeTab === 'route'} /></div>{activeTab === 'trips' && <TripsOrSideBySide sideBySide={sideBySideControl} tripChangeUndo={tripChangeUndo} tripPatternSelections={tripPatternSelections} onTripPatternChange={(key, id) => setTripPatternSelections((current) => ({ ...current, [key]: id }))} service={service} tripService={tripService} plannedFrequencyService={plannedFrequencyService} blockingService={blockingService} aggregate={aggregate} records={records} serviceDayId={workspaceServiceDayId} directionId={workspaceDirectionId} tripProfileId={workspaceTripProfileId} tripProfileBusy={tripProfileBusy} onTripProfileChange={setWorkspaceTripProfileId} crumbSlot={crumbSlot} blockingScenarioId={workspaceBlockingScenarioId} onBlockingScenarioChange={setWorkspaceBlockingScenarioId} blockingScenarioListVersion={blockingScenarioListVersion} onBlockingScenarioListChanged={blockingScenariosChanged} onTripProfileRename={() => setNameDialog({ title: 'Rename trip profile', label: 'Name', initialValue: records.tripProfiles?.find((profile) => profile.id === workspaceTripProfileId)?.name, submitLabel: 'Rename', action: renameTripProfile })} onTripProfileCopy={() => setNameDialog({ title: 'Copy trip profile', label: 'Name', initialValue: `${records.tripProfiles?.find((profile) => profile.id === workspaceTripProfileId)?.name ?? ''} Copy`, submitLabel: 'Copy', action: copyTripProfile })} onTripProfileDelete={deleteTripProfile} onRegisterNavigationGuard={(guard) => { tripNavigationGuard.current = guard; }} runtimeVersion={runtimeVersion} onRuntimeChanged={() => setRuntimeVersion((current) => current + 1)} onError={(error, fallback) => showError(error, fallback ?? 'Unable to update trips.')} />}{activeTab === 'blocking' && <BlockingWorkspace dataVersion={runtimeVersion} crumbSlot={crumbSlot} tripProfileId={workspaceTripProfileId} blockingScenarioId={workspaceBlockingScenarioId} onBlockingScenarioChange={setWorkspaceBlockingScenarioId} onBlockingScenariosChanged={blockingScenariosChanged} scopeSlot={scopeSlot} blockingService={blockingService} tripService={tripService} aggregate={aggregate} records={records} routes={records.routes} routeId={routeId} onRouteChange={(nextRouteId) => requestRouteNavigation(() => { void reload(projectId, scenarioId, nextRouteId).catch(selectionFailed); })} onReload={() => reload(projectId, scenarioId, routeId)} onError={(error, fallback) => showError(error, fallback ?? 'Unable to update Blocking.')} />}</> : records.routes.length ? <section className="empty-state"><h2>No route selected</h2><p>Select a route in the Route field, or add one.</p><div className="empty-state__actions"><button type="button" onClick={() => requestRouteNavigation(() => { void addRoute(); })}>New route</button></div></section> : <section className="empty-state"><h2>No routes</h2><p>Scenario “{records.scenario.name}” has no routes.</p><div className="empty-state__actions"><button type="button" className="primary" onClick={() => requestRouteNavigation(() => { void addRoute(); })}>New route</button></div></section>}
+      {activeTab === 'compare' && compareService ? <CompareWorkspace key={`compare-${projectId}-${restoreVersion}`} compareService={compareService} projectId={projectId} appScenarioId={scenarioId} appTripProfileId={workspaceTripProfileId} onError={(error, fallback) => showError(error, fallback ?? 'Unable to compare scenarios.')} /> : activeTab === 'costing' && records ? (costBasisKind ? <CostingWorkspace key={`costing-${restoreVersion}`} tripProfileId={workspaceTripProfileId} blockingScenarioId={workspaceBlockingScenarioId} basisKind={costBasisKind} onBasisKindChange={chooseCostBasisKind} scopeSlot={scopeSlot} costingService={costingService} scenario={records.scenario} projectName={selectedProject?.name ?? ''} serviceDays={records.serviceDays} tripProfiles={records.tripProfiles ?? []} routes={records.routes} onRegisterNavigationGuard={(guard) => { costingNavigationGuard.current = guard; }} onError={(error, fallback) => showError(error, fallback ?? 'Unable to update Costing.')} /> : null) : aggregate ? <><div hidden={activeTab !== 'route'}><RouteWorkspace key={aggregate.route.id} service={service} aggregate={aggregate} findings={findings} selectedPatternId={selectedPatternId} segmentMiles={(pattern, index) => service.getSegmentMiles(pattern, index)} onRoute={saveRouteField} onRenameDirection={renameDirection} onServiceDay={updateServiceDay} serviceDays={records.serviceDays} onCommitted={acceptRouteEdit} onDeletePattern={deleteSelectedPattern} onSelectPattern={setSelectedPatternId} onRegisterNavigationGuard={(guard) => { routeNavigationGuard.current = guard; }} onError={(error) => showError(error, 'Unable to save route changes.')} plannedFrequencyService={plannedFrequencyService} tripProfileId={workspaceTripProfileId} active={activeTab === 'route'} /></div>{activeTab === 'trips' && <TripsOrSideBySide sideBySide={sideBySideControl} tripChangeUndo={tripChangeUndo} tripPatternSelections={tripPatternSelections} onTripPatternChange={(key, id) => setTripPatternSelections((current) => ({ ...current, [key]: id }))} service={service} tripService={tripService} plannedFrequencyService={plannedFrequencyService} blockingService={blockingService} aggregate={aggregate} records={records} serviceDayId={workspaceServiceDayId} directionId={workspaceDirectionId} tripProfileId={workspaceTripProfileId} tripProfileBusy={tripProfileBusy} onTripProfileChange={setWorkspaceTripProfileId} crumbSlot={crumbSlot} blockingScenarioId={workspaceBlockingScenarioId} onBlockingScenarioChange={setWorkspaceBlockingScenarioId} blockingScenarioListVersion={blockingScenarioListVersion} onBlockingScenarioListChanged={blockingScenariosChanged} onTripProfileRename={() => setNameDialog({ title: 'Rename trip profile', label: 'Name', initialValue: records.tripProfiles?.find((profile) => profile.id === workspaceTripProfileId)?.name, submitLabel: 'Rename', action: renameTripProfile })} onTripProfileCopy={() => setNameDialog({ title: 'Copy trip profile', label: 'Name', initialValue: `${records.tripProfiles?.find((profile) => profile.id === workspaceTripProfileId)?.name ?? ''} Copy`, submitLabel: 'Copy', action: copyTripProfile })} onTripProfileCreate={openTripProfileNew} onTripProfileDelete={deleteTripProfile} onRegisterNavigationGuard={(guard) => { tripNavigationGuard.current = guard; }} runtimeVersion={runtimeVersion} onRuntimeChanged={() => setRuntimeVersion((current) => current + 1)} onError={(error, fallback) => showError(error, fallback ?? 'Unable to update trips.')} />}{activeTab === 'blocking' && <BlockingWorkspace dataVersion={runtimeVersion} crumbSlot={crumbSlot} tripProfileId={workspaceTripProfileId} blockingScenarioId={workspaceBlockingScenarioId} onBlockingScenarioChange={setWorkspaceBlockingScenarioId} onBlockingScenariosChanged={blockingScenariosChanged} scopeSlot={scopeSlot} blockingService={blockingService} tripService={tripService} aggregate={aggregate} records={records} routes={records.routes} routeId={routeId} onRouteChange={(nextRouteId) => requestRouteNavigation(() => { void reload(projectId, scenarioId, nextRouteId).catch(selectionFailed); })} onReload={() => reload(projectId, scenarioId, routeId)} onError={(error, fallback) => showError(error, fallback ?? 'Unable to update Blocking.')} />}</> : records.routes.length ? <section className="empty-state"><h2>No route selected</h2><p>Select a route in the Route field, or add one.</p><div className="empty-state__actions"><button type="button" onClick={() => requestRouteNavigation(() => { void addRoute(); })}>New route</button></div></section> : <section className="empty-state"><h2>No routes</h2><p>Scenario “{records.scenario.name}” has no routes.</p><div className="empty-state__actions"><button type="button" className="primary" onClick={() => requestRouteNavigation(() => { void addRoute(); })}>New route</button></div></section>}
     </WorkspaceErrorBoundary>}
     {nameDialog && <NameDialogForm dialog={nameDialog} onClose={() => setNameDialog(undefined)} />}
     {gtfsImportLevel && gtfsImportService && <GtfsImportDialog

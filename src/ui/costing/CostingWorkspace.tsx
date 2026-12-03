@@ -193,6 +193,8 @@ export function CostingWorkspace({ tripProfileId: workingTripProfileId, blocking
   const selectedYearResult = result?.yearRows.find((row) => row.serviceYear === selectedYear);
   // Decision 0062: the factors panel edits the factors of the selected cost basis's Trip Profile.
   const factorProfileId = selectedOption?.tripProfileId;
+  // Decision 0093 item 4: the panel subtitle names the profile whose factors the grid edits, looked up by that ID.
+  const factorProfileName = factorProfileId ? tripProfiles.find((profile) => profile.id === factorProfileId)?.name : undefined;
   const factorOwner = factorProfileId ? estimateFactorsForTripProfile(persisted, factorProfileId).owner : 'none';
   // Decision 0077 item 2.5: the level the factors grid edits. '' is All routes (the Trip Profile's factors); otherwise a Route ID.
   const [factorRouteChoice, setFactorRouteChoice] = useState('');
@@ -456,7 +458,7 @@ export function CostingWorkspace({ tripProfileId: workingTripProfileId, blocking
         <p className="costing-days">Annual service days: {serviceDays.map((day) => <span key={day.id}><strong>{day.name}</strong> {day.annualServiceDays}</span>)}<span className={annualDays.exceedsMaximum ? 'invalid' : ''}><strong>Total</strong> {annualDays.total} of {annualDays.maximum}</span></p>
         {validation.length > 0 && <div className="costing-alert error" id="costing-assumptions-alert" role="alert">Review the rate, years, horizon, and escalation. The rate year cannot be later than the base service year.</div>}
       </WorkSurface>
-      <WorkSurface title="Estimate factors" ariaLabel="Estimate factors"
+      <WorkSurface title="Estimate factors" ariaLabel="Estimate factors" subtitle={factorProfileName ? `Trip profile ${factorProfileName}` : undefined}
         context={<MenuButton fieldLabel="Route" label={factorRouteName} triggerAriaLabel={`Route: ${factorRouteName}`} menuLabel="Route" groups={factorRouteMenu} disabled={saving || !factorProfileId} selectionStyle="highlight" menuAlign="start" />}
         footer={hasUnsavedFactors && <SaveBar message={`${plural(factorChangeCount, 'unsaved change')} · the estimate below already includes ${factorChangeCount === 1 ? 'it' : 'them'}`} saveLabel={saving ? 'Saving…' : 'Save factors'} busy={saving} saveDisabled={factorCellInvalid} onSave={() => void saveFactors()} onDiscard={() => setFactors(savedFactors)} />}>
         <EstimateFactorsGrid key={factorRouteId} days={days} factors={factors} savedFactors={savedFactors} inherited={factorRouteId ? profileFactors : undefined} disabled={saving || !factorProfileId} onChange={setFactors} onInvalidChange={setFactorCellInvalid} />

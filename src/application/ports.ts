@@ -300,6 +300,8 @@ export interface CostingContextSources {
   listBlockingBlocks(blockingScenarioId: string): Promise<BlockingBlock[]>;
   /** Route names for the implied-service check (Decision 0062). Optional: without it Routes are shown by ID order without names. */
   listRoutes?(scenarioId: string): Promise<import('../domain/types').Route[]>;
+  /** The directions of one Route (Decision 0093 item 5.1), which name its loops in the Vehicle requirement. Optional: without it loops are named "Loop {n}". */
+  listRouteDirections?(routeId: string): Promise<RouteDirection[]>;
 }
 
 /** Read source contract needed to assemble a calculation without persisting derived costs. */
@@ -362,6 +364,8 @@ export interface CostingQueries {
   listBlockingScenarios(scenarioId: string): Promise<BlockingScenario[]>;
   /** The Blocking Scenarios first, then every Trip Profile in name order. */
   listCostBases(scenarioId: string): Promise<CostBasisOption[]>;
+  /** Decision 0093 item 1.2: whether the Blocking scenario is complete for the default cost basis. `false` when there is no context. */
+  isBlockingScenarioComplete(scenarioId: string, blockingScenarioId: string): Promise<boolean>;
   /** The findings that make a set of assumptions unusable. Empty when they are valid. */
   validateAssumptions(assumptions: CostingAssumptionsInput): CostingFinding[];
   /** The total of the annual service-day counts and the limit it must stay within (Phase 5 plan, PL05-07). */

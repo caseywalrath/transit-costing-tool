@@ -3,10 +3,13 @@ import type { BlockSummary } from './blocking';
 import {
   calculateCosting,
   evaluateBlockEligibility,
+  isBlockedBasisComplete,
   roundCostingDisplay,
   selectCostingBlockingScenario,
+  summarizeBlockedCoverage,
   validateAnnualServiceDays,
   type CostingAssumptionsInput,
+  type CostingCalculationContext,
   type CostingCalculationInput,
 } from './costing';
 import { createStandardServiceDays } from './serviceDays';
@@ -330,5 +333,60 @@ describe('Phase 5A costing calculations', () => {
     expect(invalidRevenue.reasonCodes).toContain('block.revenueHoursInvalid');
     expect(invalidPlatform.eligible).toBe(false);
     expect(invalidPlatform.reasonCodes).toContain('block.platformHoursInvalid');
+  });
+});
+
+// Decision 0093 item 1. The default cost basis reads the coverage counts of the Blocking scenario; the rate is not part of them.
+describe('Decision 0093 item 1: blocked coverage for the default cost basis', () => {
+  function blockedContext(overrides: Partial<CostingCalculationContext> = {}): CostingCalculationContext {
+    return {
+      scenario,
+      serviceDays: serviceDays(),
+      blockingScenario,
+      tripProfile,
+      trips: [trip('trip-1')],
+      blocks: [block('block-1', 'trip-1')],
+      blockSummaries: [summary('block-1')],
+      ...overrides,
+    };
+  }
+
+  it('reports a complete Blocking scenario with no rate entered (the rate does not matter)', () => {
+    const summary = summarizeBlockedCoverage(blockedContext());
+
+    expect(summary).toEqual({ sourceErrorCount: 0, eligibleBlockCount: 1, excludedBlockCount: 0, unassignedTripCount: 0 });
+    expect(isBlockedBasisComplete(summary)).toBe(true);
+  });
+
+  it('is incomplete with one unassigned Trip, and the count is correct without a rate', () => {
+    const summary = summarizeBlockedCoverage(blockedContext({ trips: [trip('trip-1'), trip('trip-2')] }));
+
+    expect(summary).toEqual({ sourceErrorCount: 0, eligibleBlockCount: 1, excludedBlockCount: 0, unassignedTripCount: 1 });
+    expect(isBlockedBasisComplete(summary)).toBe(false);
+  });
+
+  it('is incomplete with one excluded Block, and the count is correct without a rate', () => {
+    const missingBoundaryBlock = block('block-1', 'trip-1', 'weekday', false);
+    const counts = summarizeBlockedCoverage(blockedContext({
+      blocks: [missingBoundaryBlock],
+      blockSummaries: [summary(missingBoundaryBlock.id, { platformHours: undefined, complete: false, status: 'incomplete' })],
+    }));
+
+    expect(counts).toEqual({ sourceErrorCount: 0, eligibleBlockCount: 0, excludedBlockCount: 1, unassignedTripCount: 0 });
+    expect(isBlockedBasisComplete(counts)).toBe(false);
+  });
+
+  it('is incomplete when a Block is on a service day the Scenario no longer has, which makes the calculation invalid', () => {
+    const counts = summarizeBlockedCoverage(blockedContext({ blocks: [block('block-1', 'trip-1'), { ...block('block-2', 'trip-1'), serviceDayId: 'gone' }] }));
+
+    expect(counts.sourceErrorCount).toBeGreaterThan(0);
+    expect(isBlockedBasisComplete(counts)).toBe(false);
+  });
+
+  it('is incomplete when the Blocking scenario has no Blocks, and the count is correct without a rate', () => {
+    const summary = summarizeBlockedCoverage(blockedContext({ trips: [], blocks: [], blockSummaries: [] }));
+
+    expect(summary).toEqual({ sourceErrorCount: 0, eligibleBlockCount: 0, excludedBlockCount: 0, unassignedTripCount: 0 });
+    expect(isBlockedBasisComplete(summary)).toBe(false);
   });
 });

@@ -1,6 +1,7 @@
 import { summarizeBlockingScenario } from '../domain/blocking';
 import type { CostingCalculationContext } from '../domain/costing';
 import type { EstimatedCostingContext } from '../domain/estimatedCosting';
+import type { RouteDirection } from '../domain/types';
 import type { CostingCalculationContextQueries, CostingContextSources } from './ports';
 
 /**
@@ -30,13 +31,15 @@ export async function buildCostingCalculationContext(sources: CostingContextSour
 
 /**
  * Builds the context of an estimated cost basis (Decision 0051): the Scenario, its service days, the Trip Profile, and the Profile's Trips,
- * each read once. Returns `undefined` when the Scenario is gone or the Trip Profile is not the Scenario's.
+ * each read once, and the directions of each Route, read once per Route (Decision 0093 item 5.1). Returns `undefined` when the Scenario is
+ * gone or the Trip Profile is not the Scenario's.
  */
 export async function buildEstimatedCostingContext(sources: CostingContextSources, scenarioId: string, tripProfileId: string): Promise<EstimatedCostingContext | undefined> {
   const [scenario, serviceDays, tripProfile] = await Promise.all([sources.getScenario(scenarioId), sources.listServiceDays(scenarioId), sources.getTripProfile(tripProfileId)]);
   if (!scenario || !tripProfile || tripProfile.scenarioId !== scenarioId) return undefined;
   const [trips, patterns, routes] = await Promise.all([sources.listTrips(scenarioId, tripProfile.id), sources.listPatterns(scenarioId), sources.listRoutes?.(scenarioId) ?? Promise.resolve([])]);
-  return { scenario, serviceDays, tripProfile, trips, patterns, routes };
+  const directions = (await Promise.all(routes.map((route) => sources.listRouteDirections?.(route.id) ?? Promise.resolve<RouteDirection[]>([])))).flat();
+  return { scenario, serviceDays, tripProfile, trips, patterns, routes, directions };
 }
 
 /** The read side `CostingApplicationService` needs, over the given sources. */

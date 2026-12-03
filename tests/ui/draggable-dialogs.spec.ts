@@ -2,7 +2,7 @@
 // dialog opens centered. Dragging is off at 600 px and narrower, and for the cost summary (`draggable={false}`).
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { seedCostingFixture } from './support/costingFixture';
-import { projectSwitcher } from './support/ui';
+import { chooseCostBasis, projectSwitcher } from './support/ui';
 
 test.use({ viewport: { width: 1280, height: 800 } });
 
@@ -111,6 +111,8 @@ test('the cost summary sheet does not move', async ({ page }) => {
   await seedCostingFixture(page);
   await page.reload();
   await page.getByRole('button', { name: 'Costing' }).click();
+  // Decision 0093 item 1: the fixture has an unassigned Trip, so the default basis is Estimated; this spec needs the partial Blocked estimate.
+  await chooseCostBasis(page, 'Blocked hours', 'Weekday plan');
   await page.getByRole('button', { name: 'Costing actions', exact: true }).click();
   await page.getByRole('menuitem', { name: 'View cost summary…', exact: true }).click();
   const warning = page.getByRole('alertdialog', { name: 'This estimate is partial' });

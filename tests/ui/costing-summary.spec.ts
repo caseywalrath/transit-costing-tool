@@ -1,11 +1,14 @@
 import { expect, test } from '@playwright/test';
 import { seedCostingFixture } from './support/costingFixture';
+import { chooseCostBasis } from './support/ui';
 
 // Decision 0054: the Operating Cost Estimate opens from Costing actions, warns first for a partial estimate, and prints alone.
 test('opens the Operating Cost Estimate, warns about a partial estimate, and prints only the sheet', async ({ page }) => {
   await seedCostingFixture(page);
   await page.reload();
   await page.getByRole('button', { name: 'Costing' }).click();
+  // Decision 0093 item 1: the fixture has an unassigned Trip, so the default basis is Estimated; this spec needs the partial Blocked estimate.
+  await chooseCostBasis(page, 'Blocked hours', 'Weekday plan');
   await expect(page.getByText('Partial estimate')).toBeVisible();
 
   await page.getByRole('button', { name: 'Costing actions', exact: true }).click();
