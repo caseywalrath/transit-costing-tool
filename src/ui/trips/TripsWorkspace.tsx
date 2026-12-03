@@ -977,13 +977,13 @@ export function TripsWorkspace({ service, tripService, plannedFrequencyService, 
       <header className="work-surface__header">
         <h2 className="work-surface__title"><button type="button" ref={runtimesToggleRef} className="disclosure" aria-expanded={runtimesOpen} aria-controls="runtimes-body" disabled={runtimesOpen && runtimeEditorState.dirty} title={runtimesOpen && runtimeEditorState.dirty ? 'Save or discard runtime edits first' : undefined} onClick={() => setRuntimesSectionOpen(!runtimesOpen)}><span aria-hidden="true" className="disclosure__arrow">{runtimesOpen ? '▾' : '▸'}</span>Runtimes</button></h2>
         <div className="work-surface__actions">
-          {runtimesOpen
-            ? <ContextField label="Pattern"><select value={patternId} disabled={tripProfileBusy} onChange={(event) => { const next = event.target.value; requestScopeChange(() => setPatternId(next)); }}>{patterns.map((pattern) => <option key={pattern.id} value={pattern.id}>{pattern.name}</option>)}</select></ContextField>
-            : <button type="button" onClick={() => setRuntimesSectionOpen(true)}>Edit runtimes</button>}
+          {!runtimesOpen && <button type="button" onClick={() => setRuntimesSectionOpen(true)}>Edit runtimes</button>}
         </div>
       </header>
       {runtimesOpen && <div className="work-surface__body runtimes-body" id="runtimes-body">
       <div className="runtimes-toolbar">
+        {/* Decision 0093 item 2.1: the Pattern select is the first control, so the open option list extends over the panel. */}
+        <ContextField label="Pattern"><select value={patternId} title={selectedPattern?.name} disabled={tripProfileBusy} onChange={(event) => { const next = event.target.value; requestScopeChange(() => setPatternId(next)); }}>{patterns.map((pattern) => <option key={pattern.id} value={pattern.id}>{pattern.name}</option>)}</select></ContextField>
         <MenuButton fieldLabel="Runtime profile" label={selectedProfile?.name ?? 'Select profile'} menuLabel="Runtime profile" groups={runtimeProfileMenu} disabled={loading || tripProfileBusy} menuAlign="start" />
         <MenuButton label="Actions" menuLabel="Runtime actions" groups={[
           { label: 'Calculation method (whole route)', items: [
