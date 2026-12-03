@@ -177,7 +177,7 @@ Verified on 2026-10-23 in a Claude Code cloud session (Node 22.22.0, pnpm 10.28.
 
 Decision 0094. Verified on 2026-12-03 in a Claude Code cloud session (Node 22.23.5):
 
-- `.claude/settings.json` runs `tools/agent-guard/bash-guard.mjs` before every Bash tool call and lists deny rules for the simplest destructive commands. The guard refuses destructive Git and `rm` forms and asks the user about `git push --force-with-lease`, recursive `rm` outside build, test-output and temporary folders, and `find -delete`. The rules and their tests are in `tools/agent-guard/bashGuard.mjs` and `bashGuard.test.mjs`. To see the guard's answer for one command without running it:
+- `.claude/settings.json` runs `tools/agent-guard/bash-guard.mjs` before every Bash tool call and lists deny rules for the simplest destructive commands. The guard refuses destructive Git and `rm` forms and asks the user about `git push --force-with-lease`, recursive `rm` outside build, test-output and temporary folders, and `find -delete`. It also refuses shell writes to repository files (redirection, `sed -i`, `perl -i`, `tee`, `cp` into the repository and similar) and asks about scripts that appear to write them; output to `/tmp`, the scratchpad, `dist`, `coverage`, `test-results` and `playwright-report` passes. The rules and their tests are in `tools/agent-guard/bashGuard.mjs` and `bashGuard.test.mjs`. To see the guard's answer for one command without running it:
 
   ```bash
   echo '{"tool_input":{"command":"git reset --hard"}}' | node tools/agent-guard/bash-guard.mjs

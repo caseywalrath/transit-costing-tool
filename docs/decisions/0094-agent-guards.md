@@ -19,7 +19,7 @@ During the December review fixes (Decision 0093), sub-agents broke rules that `A
 8. Check commit messages for the `Verified:` lines (optional).
 9. Limit the number of parallel browser workers.
 
-The user asked to implement what the agent side can do now. Items 1 (GitHub account), 5 (the user has not decided between a hook and a reworded rule) and 8 (optional) are not part of this decision.
+The user asked to implement what the agent side can do now. Items 1 (GitHub account) and 8 (optional) are not part of this decision. For item 5 the user then chose a hook over a reworded rule (section 7).
 
 ## Decision
 
@@ -76,6 +76,24 @@ Relative imports are resolved before the check, so a domain file named `ui.ts` i
 ### 6. Browser worker count (audit item 9)
 
 No configuration change. Playwright's default is half the CPUs (2 in a 4-CPU cloud session). The load failures of Decision 0093's closeout came from passing `--workers=4` on the command line, which overrides any configuration value. The rule becomes text in `codex.md`: run the full browser suite at the default worker count. The 8-worker repeat run stays for proving one new spec is not flaky.
+
+### 7. Shell writes to repository files (audit item 5)
+
+The user chose enforcement over a reworded rule. The Bash guard of section 1 also enforces the `AGENTS.md` editing rule: source and documentation files change through the Edit or Write tool only.
+
+1. A **repository file** is any path inside the project folder except `dist`, `coverage`, `test-results`, `playwright-report`, `blob-report`, `node_modules`, `.pnpm-store` and `.git`. Relative paths resolve against the command's folder, following any `cd` earlier in the same command. Paths outside the project (the scratchpad, `/tmp`) are free.
+2. **Refused** when the target is a repository file:
+   - output redirection (`>`, `>>`, `>|`, `&>`), including `cat > file <<EOF`;
+   - `sed -i`, `perl -i`, `awk -i inplace`;
+   - `tee`, `dd of=`, `truncate`;
+   - `patch` run inside the project;
+   - `cp` and `install` into the repository;
+   - `mv` from outside the repository into it. A `mv` from one repository path to another is a rename and changes no content, so it passes, as does `git mv`.
+3. **Asked:**
+   - a write target the guard cannot place (a variable such as `$OUT`, or a glob);
+   - a `python`, `node`, `perl`, `ruby`, `deno` or `bun` command whose text, heredoc included, both calls a file-writing function and names a repository path. This rule is a heuristic, so it asks instead of refusing.
+4. Reads pass: `sed -n`, `cat`, a script that only reads, and output redirected to `/tmp` or to a test-output folder. Text inside a commit message heredoc is not a command.
+5. Not covered: `git apply` and other Git commands that change files (section 1 refuses `git checkout -- <path>`), downloads (`curl -o`), and a script that hides its target paths. Review of every diff before commit stays the backstop.
 
 ## Consequences
 

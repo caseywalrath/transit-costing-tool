@@ -11,7 +11,7 @@ Your tools are limited to reading, editing, searching and running shell commands
 ## Rules
 
 1. **File list.** Change only the files the card lists under "Files". If the work needs any other file, including a test or spec the card does not name, stop and report the file and the reason. Do not change it.
-2. **Editing.** Change files with Edit and Write only. Do not write or change a file through the shell: no `sed -i`, `perl -i`, `awk` redirection, `>` or `>>` redirection, heredocs, `tee`, or Python or Node scripts that write files.
+2. **Editing.** Change files with Edit and Write only. Do not write or change a file through the shell: no `sed -i`, `perl -i`, `awk` redirection, `>` or `>>` redirection, heredocs, `tee`, or Python or Node scripts that write files. The Bash guard refuses these for repository files.
 3. **Git.** Do not commit, push, stash, reset, rebase, check out, or create branches. The orchestrator commits after review.
 4. **Decisions.** Implement only what the card and the decision records decide. If they do not decide something (a rule, a name, a layout, an interaction), stop and report the question with the options you see. Do not choose a visual or interaction design.
 5. **Tests.** While working, run only the test file you are writing or changing. At the end, run what the card's "Verification" section names, usually `pnpm typecheck` and `pnpm test`. Browser specs run with `PLAYWRIGHT_CHROMIUM_EXECUTABLE=/opt/pw-browsers/chromium pnpm exec playwright test <spec> --trace off`, one spec at a time unless the card says otherwise.

@@ -10,6 +10,10 @@
 // - deny: the command is refused. The reason tells the agent to ask the user to run it.
 // - ask: Claude Code asks the user to approve this one call (the approval is the explicit authorization).
 // - allow: the guard has no objection; the normal permission rules still apply.
+//
+// A second set of rules (below `checkFind`) refuses shell commands that write repository files: redirection, `sed -i`, `perl -i`,
+// `tee`, `cp` into the repository, and similar.
+import { posix } from 'node:path';
 
 /** Git branches no agent pushes to. */
 export const PROTECTED_BRANCHES = ['main', 'master'];
@@ -24,8 +28,9 @@ const PROTECTED_PATHS = /^(\/|~|\$HOME|\.|\.\.|\*|\.\/\*|(\.\/)?(\.git|\.claude)
  * Options for one check.
  * - projectDir: the repository folder; a recursive `rm` of it, or of a folder that holds it, is refused.
  * - currentBranch(): the checked-out branch, read only for a `git push` that names no target branch.
+ * - cwd: the folder the command starts in (default: projectDir); relative write targets resolve against it.
  */
-const DEFAULT_OPTIONS = { projectDir: undefined, currentBranch: () => undefined };
+const DEFAULT_OPTIONS = { projectDir: undefined, cwd: undefined, currentBranch: () => undefined };
 
 const WRAPPERS = new Set(['sudo', 'env', 'nohup', 'time', 'command', 'exec', 'nice', 'stdbuf']);
 const SHELLS = new Set(['bash', 'sh', 'zsh', 'dash']);
@@ -38,13 +43,32 @@ export function splitCommands(text) {
   return parse(text, 0, false).commands;
 }
 
+/** The files a command's output redirections (`>`, `>>`, `>|`, `&>`) write to, kept apart from its words. */
+const REDIRECTS = new WeakMap();
+export const redirectTargets = (command) => REDIRECTS.get(command) ?? [];
+
 function parse(text, start, nested) {
   const commands = [];
   let words = [];
   let word = null;
+  let redirects = [];
+  /** Set after `>` (the next word is a file) or `>&` (the next word is a file unless it is a descriptor such as `2` or `-`). */
+  let pending = null;
   const heredocs = [];
-  const endWord = () => { if (word !== null) { words.push(word); word = null; } };
-  const endCommand = () => { endWord(); if (words.length) commands.push(words); words = []; };
+  const endWord = () => {
+    if (word === null) return;
+    if (pending === null) words.push(word);
+    else if (!(pending === 'dup' && /^(\d+|-)$/.test(word))) redirects.push(word);
+    pending = null;
+    word = null;
+  };
+  const endCommand = () => {
+    endWord();
+    if (words.length || redirects.length) { commands.push(words); if (redirects.length) REDIRECTS.set(words, redirects); }
+    words = [];
+    redirects = [];
+    pending = null;
+  };
   const append = (value) => { word = (word ?? '') + value; };
   const substitution = (from) => {
     const inner = parse(text, from, true);
@@ -105,6 +129,13 @@ function parse(text, start, nested) {
         else { delimiter += text[i] === '\\' ? text[i + 1] ?? '' : text[i]; i += text[i] === '\\' ? 2 : 1; }
       }
       heredocs.push({ delimiter, strip });
+    } else if (c === '>') {
+      // A word of digits right before `>` is a file descriptor (`2>`), not an argument.
+      if (word !== null && /^\d+$/.test(word)) word = null;
+      else endWord();
+      i += 1;
+      if (text[i] === '>' || text[i] === '|') i += 1;
+      if (text[i] === '&') { i += 1; pending = 'dup'; } else pending = 'file';
     } else if (';&|()'.includes(c)) {
       endCommand();
       i += 1;
@@ -218,6 +249,101 @@ function checkFind(args) {
     : ALLOW;
 }
 
+// Decision 0094 item 7: shell writes to repository files. AGENTS.md: "Use the agent's file-edit tool ... for source and documentation
+// edits. Do not use shell redirection or bulk `sed` on source files." Every file inside the project counts, except build and test
+// output, dependencies and Git's own folder. Files outside the project (the scratchpad, `/tmp`) are free.
+
+/** Project folders a shell command may write: build and test output, dependencies, Git's own folder. */
+const WRITABLE_IN_PROJECT = /^(dist|coverage|test-results|playwright-report|blob-report|node_modules|\.pnpm-store|\.git)(\/|$)/;
+
+/** Where a write lands: `repository` (refused), `unknown` (asked: a variable, a glob, or no project folder known), or `free`. */
+export function writeTarget(target, options) {
+  if (/[$`*?]/.test(target)) return 'unknown';
+  if (target.startsWith('/dev/')) return 'free';
+  const project = options.projectDir?.replace(/\/+$/, '');
+  if (!project) return 'unknown';
+  const absolute = posix.resolve(options.cwd ?? project, target.replace(/^~(?=\/|$)/, process.env.HOME ?? '/root'));
+  const relative = posix.relative(project, absolute);
+  if (relative === '..' || relative.startsWith('../') || posix.isAbsolute(relative)) return 'free';
+  return WRITABLE_IN_PROJECT.test(relative) ? 'free' : 'repository';
+}
+
+function checkWriteTargets(targets, how, options) {
+  const placed = targets.map((target) => [target, writeTarget(target, options)]);
+  const repository = placed.find(([, place]) => place === 'repository');
+  if (repository) return verdict('deny', `${how} writes \`${repository[0]}\`, a repository file. AGENTS.md: change source and documentation files with the Edit or Write tool, so every change is a reviewable edit. Use Edit or Write; if they cannot make the change, stop and ask the user.`);
+  const unknown = placed.find(([, place]) => place === 'unknown');
+  if (unknown) return verdict('ask', `${how} writes \`${unknown[0]}\`, which the guard cannot place. The user approves it when it is not a repository file.`);
+  return ALLOW;
+}
+
+/**
+ * The file arguments of a command whose first positional argument is a program text (sed, perl, awk), unless the program
+ * came with an option (`-e`, `-f`). `valued` lists the options that take the next word as their value.
+ */
+function fileOperands(args, programOptions, valued) {
+  const files = [];
+  let programGiven = false;
+  for (let j = 0; j < args.length; j += 1) {
+    const word = args[j];
+    if (programOptions.includes(word)) { programGiven = true; j += 1; }
+    else if (programOptions.some((option) => option.startsWith('--') && word.startsWith(`${option}=`))) programGiven = true;
+    else if (/^-[A-Za-z]*e$/.test(word) && programOptions.includes('-e')) { programGiven = true; j += 1; }
+    else if (valued.includes(word)) j += 1;
+    else if (!word.startsWith('-') || word === '-') files.push(word);
+  }
+  return programGiven ? files : files.slice(1);
+}
+
+const inPlaceCluster = (word) => /^-(?!-)[A-Za-z]*i/.test(word);
+const INTERPRETERS = new Set(['python', 'python3', 'node', 'perl', 'ruby', 'deno', 'bun']);
+const WRITE_CALL = /\bopen\s*\([^)]*,\s*['"][^'"]*[wax+]|\.write_(text|bytes)\s*\(|\b(writeFile|appendFile|copyFile|rename|unlink|rm)(Sync)?\s*\(|\bcreateWriteStream\s*\(|\bshutil\.(copy\w*|move)\s*\(|\bos\.(replace|rename|remove|unlink)\s*\(|\bFile\.write\s*\(|\bopen\s*\(\s*my\s+\$\w+\s*,\s*['"][>+]/;
+const REPOSITORY_MENTION = /(^|[\s'"(=,:])(\.\/)?(src|tests|docs|tools|public|\.claude|\.github)\/|['"](\.\/)?([\w-]+\.md|package\.json|tsconfig[\w.]*\.json|[\w]+\.config\.ts|pnpm-lock\.yaml)['"]/m;
+
+function checkFileWrites(name, args, options) {
+  switch (name) {
+    case 'sed':
+      return args.some((word) => word === '--in-place' || word.startsWith('--in-place=') || inPlaceCluster(word))
+        ? checkWriteTargets(fileOperands(args, ['-e', '-f', '--expression', '--file'], ['-l', '--line-length']), '`sed -i`', options)
+        : ALLOW;
+    case 'perl':
+      if (args.some(inPlaceCluster)) return checkWriteTargets(fileOperands(args, ['-e', '-E'], ['-I', '-M', '-m']), '`perl -i`', options);
+      break;
+    case 'awk':
+    case 'gawk':
+      return args.some((word, index) => (word === '-i' && args[index + 1] === 'inplace') || word === '--include=inplace')
+        ? checkWriteTargets(fileOperands(args.filter((word, index) => !(word === 'inplace' && args[index - 1] === '-i') && word !== '-i'), ['-f', '--file'], ['-v', '-F']), '`awk -i inplace`', options)
+        : ALLOW;
+    case 'tee':
+      return checkWriteTargets(args.filter((word) => !word.startsWith('-')), '`tee`', options);
+    case 'dd':
+      return checkWriteTargets(args.filter((word) => word.startsWith('of=')).map((word) => word.slice(3)), '`dd`', options);
+    case 'truncate':
+      return checkWriteTargets(args.filter((word, index) => !word.startsWith('-') && !['-s', '--size', '-r', '--reference'].includes(args[index - 1])), '`truncate`', options);
+    case 'patch':
+      return checkWriteTargets(['.'], '`patch`', options);
+    case 'cp':
+    case 'install':
+    case 'mv': {
+      const valued = ['-t', '--target-directory', '-S', '--suffix', '-m', '--mode', '-o', '--owner', '-g', '--group'];
+      const operands = args.filter((word, index) => !word.startsWith('-') && !valued.includes(args[index - 1]));
+      const targetIndex = args.findIndex((word) => word === '-t' || word === '--target-directory');
+      const inline = args.find((word) => word.startsWith('--target-directory='));
+      const destination = targetIndex !== -1 ? args[targetIndex + 1] : inline ? inline.split('=')[1] : operands.pop();
+      if (destination === undefined) return ALLOW;
+      // A move inside the repository is a rename and changes no content; a move from outside brings content in.
+      if (name === 'mv' && operands.length && operands.every((source) => writeTarget(source, options) === 'repository')) return ALLOW;
+      return checkWriteTargets([destination], `\`${name}\``, options);
+    }
+    default:
+      break;
+  }
+  if (INTERPRETERS.has(name) && WRITE_CALL.test(options.raw ?? '') && (REPOSITORY_MENTION.test(options.raw ?? '') || (options.projectDir && (options.raw ?? '').includes(options.projectDir)))) {
+    return verdict('ask', `A \`${name}\` script that writes files and names repository paths. AGENTS.md: change repository files with the Edit or Write tool. The user approves the script only if it writes outside the repository.`);
+  }
+  return ALLOW;
+}
+
 function checkWords(words, depth, options) {
   let i = 0;
   while (i < words.length && (/^[A-Za-z_][A-Za-z0-9_]*=/.test(words[i]) || WRAPPERS.has(words[i]) || (i > 0 && WRAPPERS.has(words[i - 1]) && words[i].startsWith('-')))) i += 1;
@@ -236,12 +362,21 @@ function checkWords(words, depth, options) {
   if (name === 'git') return checkGit(args, options);
   if (name === 'rm') return checkRm(args, options);
   if (name === 'find') return checkFind(args);
-  return ALLOW;
+  return checkFileWrites(name, args, options);
 }
 
 function nestedCheck(command, depth, options) {
   if (depth > 4) return verdict('ask', 'The command nests shells too deeply for the guard to read. The user approves it.');
-  return splitCommands(command).reduce((result, words) => stronger(result, checkWords(words, depth, options)), ALLOW);
+  let cwd = options.cwd ?? options.projectDir;
+  let result = ALLOW;
+  for (const words of splitCommands(command)) {
+    const local = { ...options, cwd, raw: command };
+    result = stronger(result, checkWords(words, depth, local));
+    result = stronger(result, checkWriteTargets(redirectTargets(words), 'Output redirection (`>`)', local));
+    // Later relative paths resolve against the folder a `cd` moved to.
+    if (words[0] === 'cd') cwd = words[1] === undefined ? process.env.HOME : /[$`]/.test(words[1]) ? undefined : posix.resolve(cwd ?? '/', words[1].replace(/^~(?=\/|$)/, process.env.HOME ?? '/root'));
+  }
+  return result;
 }
 
 /** The guard's verdict on one Bash tool command: `{ decision: 'allow' | 'ask' | 'deny', reason }`. */

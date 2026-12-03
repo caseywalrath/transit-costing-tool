@@ -51,7 +51,7 @@ The first version of fix 1 resolved a provisional Estimated basis before the Blo
   - `AGENTS.md`: timing-dependent screen logic is not structural-class work; a code review follows each high-risk package; the full browser suite runs for changed defaults and shared menus.
   - `codex.md`: plan-writing rules (reproduce first, dependent tests found by search, shared names, high-risk packages) and the list of load-sensitive specs.
   - Decision 0094: the rules that became checks.
-  - The editing rule (no shell writes to source files) is unchanged and waits for the user's choice between a hook and a reworded rule.
+  - The editing rule (no shell writes to source files) is enforced by the Bash guard, at the user's choice (Decision 0094 section 7).
 
 ## Hand-offs
 

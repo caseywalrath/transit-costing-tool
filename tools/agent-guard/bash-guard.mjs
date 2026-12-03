@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// PreToolUse hook for the Bash tool (Decision 0094 item 1). Claude Code passes the tool call as JSON on standard input. The hook
+// PreToolUse hook for the Bash tool (Decision 0094 items 1 and 7). Claude Code passes the tool call as JSON on standard input. The hook
 // prints a deny or ask decision as JSON, or nothing when it has no objection; it never answers "allow", so the normal permission
 // rules still apply to every command it passes. The rules are in `bashGuard.mjs`.
 //
@@ -28,7 +28,7 @@ process.stdin.on('end', () => {
     const command = event?.tool_input?.command;
     if (typeof command !== 'string') return;
     const cwd = typeof event.cwd === 'string' ? event.cwd : process.cwd();
-    const result = checkCommand(command, { projectDir: process.env.CLAUDE_PROJECT_DIR ?? cwd, currentBranch: () => currentBranch(cwd) });
+    const result = checkCommand(command, { projectDir: process.env.CLAUDE_PROJECT_DIR ?? cwd, cwd, currentBranch: () => currentBranch(cwd) });
     if (result.decision !== 'allow') respond(result.decision, result.reason);
   } catch (error) {
     // A guard that cannot read the call asks the user instead of letting it through unchecked.

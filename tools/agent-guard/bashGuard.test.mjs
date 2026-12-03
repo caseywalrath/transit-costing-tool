@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkCommand, splitCommands } from './bashGuard.mjs';
+import { checkCommand, redirectTargets, splitCommands, writeTarget } from './bashGuard.mjs';
 
 const decide = (command, options) => checkCommand(command, { projectDir: '/home/user/transit-costing-tool', currentBranch: () => 'claude/work', ...options }).decision;
 
@@ -115,5 +115,93 @@ describe('checkCommand', () => {
 
   it('gives a reason that tells the agent to stop and ask the user', () => {
     expect(checkCommand('git reset --hard').reason).toMatch(/ask the user/);
+  });
+});
+
+describe('redirectTargets', () => {
+  it('keeps output files apart from the words and ignores descriptor duplication', () => {
+    const [echo, , cat] = splitCommands('echo a>out.txt 2>&1; ls 2>/dev/null; cat <<EOF >> notes.md\nbody > here\nEOF\n');
+    expect(echo).toEqual(['echo', 'a']);
+    expect(redirectTargets(echo)).toEqual(['out.txt']);
+    expect(redirectTargets(cat)).toEqual(['notes.md']);
+    expect(redirectTargets(splitCommands('echo ">" x')[0])).toEqual([]);
+  });
+});
+
+describe('shell writes to repository files', () => {
+  const project = '/home/user/transit-costing-tool';
+  const write = (command, cwd = project) => checkCommand(command, { projectDir: project, cwd, currentBranch: () => 'claude/work' }).decision;
+
+  it.each([
+    'echo x > src/ui/App.tsx',
+    'printf "%s" x >> docs/decisions/0094-agent-guards.md',
+    `cat > tests/ui/new.spec.ts <<'EOF'\nimport x from 'y';\nEOF`,
+    'cat <<EOF > AGENTS.md\ntext\nEOF',
+    '> codex.md',
+    `echo x > ${project}/src/a.ts`,
+    'cd src && echo x > ui/a.ts',
+    'cd /tmp && echo x > /home/user/transit-costing-tool/package.json',
+    "sed -i 's/a/b/' src/ui/App.tsx",
+    "sed -i.bak -e 's/a/b/' -e 's/c/d/' src/ui/App.tsx",
+    "sed --in-place 's/a/b/' docs/x.md",
+    "sed -Ei 's/a/b/' tools/x.mjs",
+    "perl -pi -e 's/a/b/' src/ui/App.tsx",
+    "awk -i inplace '{print}' src/a.ts",
+    'echo x | tee src/a.ts',
+    'echo x | tee -a /tmp/log src/a.ts',
+    'dd if=/tmp/x of=src/a.ts',
+    'truncate -s 0 src/a.ts',
+    'patch -p1 < /tmp/fix.diff',
+    'cp /tmp/claude/new.ts src/ui/new.ts',
+    'mv /tmp/claude/new.ts src/ui/new.ts',
+    'cp -t src/ui /tmp/a.ts',
+    'bash -c "echo x > src/a.ts"',
+  ])('denies %s', (command) => {
+    expect(write(command)).toBe('deny');
+  });
+
+  it.each([
+    `python3 - <<'EOF'\nopen('src/ui/App.tsx', 'w').write(x)\nEOF`,
+    `node -e "require('fs').writeFileSync('docs/x.md', s)"`,
+    `python3 -c "from pathlib import Path; Path('src/a.ts').write_text(t)"`,
+    'echo x > "$OUT"',
+    'echo x > build/*.txt',
+  ])('asks the user about %s', (command) => {
+    expect(write(command)).toBe('ask');
+  });
+
+  it.each([
+    'pnpm test > /tmp/claude/unit.log 2>&1',
+    'pnpm exec playwright test tests/ui/list-sort.spec.ts --trace off > test-results/run.log',
+    'echo x > /dev/null',
+    "sed -n '1,20p' src/ui/App.tsx",
+    "sed 's/a/b/' src/ui/App.tsx > /tmp/out.ts",
+    'cat src/ui/App.tsx | tee /tmp/copy.tsx',
+    'cp src/ui/App.tsx /tmp/App.tsx',
+    'mv src/ui/old.ts src/ui/new.ts',
+    'git mv src/ui/old.ts src/ui/new.ts',
+    'cd /tmp && echo x > notes.md',
+    `python3 - <<'EOF'\nprint(open('src/ui/App.tsx').read())\nEOF`,
+    `python3 -c "open('/tmp/out.json', 'w').write(data)"`,
+    'node tools/check-changed-files.mjs src/ui/App.tsx',
+    `git commit -F - <<'EOF'\nSubject\n\necho x > src/a.ts\nEOF`,
+  ])('allows %s', (command) => {
+    expect(write(command)).toBe('allow');
+  });
+
+  it('places targets: repository, free, or unknown', () => {
+    const options = { projectDir: project, cwd: project };
+    expect(writeTarget('src/a.ts', options)).toBe('repository');
+    expect(writeTarget('./README.md', options)).toBe('repository');
+    expect(writeTarget('dist/index.html', options)).toBe('free');
+    expect(writeTarget('.git/COMMIT_EDITMSG', options)).toBe('free');
+    expect(writeTarget('../other/a.ts', options)).toBe('free');
+    expect(writeTarget('/tmp/a', options)).toBe('free');
+    expect(writeTarget('$X', options)).toBe('unknown');
+    expect(writeTarget('a.ts', { projectDir: undefined })).toBe('unknown');
+  });
+
+  it('tells the agent to use the Edit or Write tool', () => {
+    expect(checkCommand("sed -i 's/a/b/' src/a.ts", { projectDir: project }).reason).toMatch(/Edit or Write/);
   });
 });

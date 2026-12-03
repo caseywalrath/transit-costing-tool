@@ -79,7 +79,7 @@ Code that decides what a screen shows from what has loaded and when is not struc
 ## Change Safety
 
 - Preserve unrelated user changes.
-- Use the agent's file-edit tool (`apply_patch` in Codex) for source and documentation edits. Do not use shell redirection or bulk `sed` on source files.
+- Use the agent's file-edit tool (`apply_patch` in Codex) for source and documentation edits. Do not use shell redirection or bulk `sed` on source files. In Claude Code, the Bash guard (Decision 0094 section 7) refuses shell writes to repository files, and asks the user about scripts that appear to write them.
 - Do not run destructive Git or filesystem commands without explicit authorization. In Claude Code, the Bash guard (`tools/agent-guard/`, Decision 0094) refuses the most damaging forms or asks the user to approve them. When it refuses a command, stop and ask the user. Do not rewrite the command to get past the guard.
 - Do not invent environment workarounds. Add environment-specific commands to `codex.md` only after verifying them in this repository.
 - Do not commit, push, publish, or create a pull request unless requested or clearly included in the current task.
