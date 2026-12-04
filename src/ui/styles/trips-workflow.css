@@ -33,6 +33,15 @@
 .menu-segments-label { color: var(--color-text-muted); font-size: var(--font-size-caption); font-weight: var(--font-weight-bold); text-transform: uppercase; }
 .action-menu .menu-segments .segmented { height: 26px; }
 .action-menu .segmented__segment { justify-content: center; }
+/* Decision 0096: a choice (a radio item) is a flat row; a command keeps the bordered button. The accent bar of the highlight style stays. */
+.action-menu [role="menuitemradio"]:not([data-menu-segment]) { border-color: transparent; }
+.action-menu [role="menuitemradio"].menu-item-selected:not([data-menu-segment]) { border-left-color: var(--color-accent); }
+.action-menu [role="menuitemradio"]:not([data-menu-segment], :disabled, .menu-item-selected) { background: transparent; }
+.action-menu [role="menuitemradio"]:not([data-menu-segment], :disabled, .menu-item-selected):hover { background: var(--color-surface-2); }
+.action-menu .menu-icon { display: inline-block; flex: none; width: var(--space-4); color: var(--color-accent); font-weight: var(--font-weight-bold); }
+.action-menu .menu-check { flex: none; }
+/* A scrolling list of choices: about eight rows, so a ninth shows in part and signals that the list scrolls. The commands after it stay in view. */
+.action-menu-scroll { position: relative; display: grid; gap: 3px; max-height: min(280px, 40vh); overflow-y: auto; overscroll-behavior: contain; }
 .action-menu button { display: flex; align-items: center; min-width: 0; text-align: left; white-space: nowrap; }
 .action-menu .menu-item-label { min-width: 0; }
 .action-menu .menu-item-label--wrap { white-space: normal; overflow-wrap: anywhere; }

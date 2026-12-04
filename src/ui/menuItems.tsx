@@ -1,4 +1,4 @@
-import { Fragment, type KeyboardEvent, useRef } from 'react';
+import { Fragment, type KeyboardEvent, type ReactNode, useLayoutEffect, useRef } from 'react';
 
 /** What an item's `onSelect` can read about the click that chose it (Ctrl or ⌘ held, for example). Choosing by keyboard reports the held keys too. */
 export type MenuSelectEvent = { ctrlKey: boolean; metaKey: boolean; shiftKey: boolean };
@@ -6,6 +6,7 @@ export type MenuItem = {
   id: string; label: string; onSelect: (event: MenuSelectEvent) => void; disabled?: boolean; title?: string; checked?: boolean;
   /** With `checked`: `checkbox` for a toggle that is independent of the other items; the default `radio` marks one choice of a group. */ kind?: 'radio' | 'checkbox';
   destructive?: boolean; restoreFocus?: boolean; wrapLabel?: boolean;
+  /** A symbol before the label of a command (Decision 0096). The other items of its group keep an empty column, so the labels line up. */ icon?: 'add';
   /** Plain text shown under the item and read as its description (for example the time of the last backup). An array shows one line each. */ note?: string | string[];
   /** Actions on the object this item names, shown in a context menu on right-click, the context-menu key, Shift+F10, or a touch long-press (Decision 0064). */ contextGroups?: () => MenuGroup[];
   /** The context menu's heading and accessible name prefix. Defaults to `label`. */ contextHeading?: string;
@@ -16,7 +17,11 @@ export type MenuItem = {
  * movement treats the row as one stop (the checked segment), and open-focus and type-ahead skip it.
  */
 export type MenuSegments = { label: string; options: Array<{ value: string; text: string; title?: string }>; value: string; onChange: (value: string) => void };
-export type MenuGroup = { label?: string; items: MenuItem[]; segments?: MenuSegments };
+/**
+ * `scroll`: the group's items scroll inside a box of about eight rows (Decision 0096), so the groups after it (the commands) stay in view. The
+ * group's label stays above the box, and the checked item is scrolled into view when the menu opens.
+ */
+export type MenuGroup = { label?: string; items: MenuItem[]; segments?: MenuSegments; scroll?: boolean };
 export type ContextRequest = { item: MenuItem; element: HTMLButtonElement; point?: { x: number; y: number } };
 
 const LONG_PRESS_MS = 500;
@@ -87,7 +92,8 @@ export function MenuGroups({ groups, menuId, selectionStyle, onChoose, onItemCon
     {groupIndex > 0 && <div className="action-menu-separator" role="separator" />}
     {group.label && <div className="action-menu-label" role="presentation">{group.label}</div>}
     {group.segments && <MenuSegmentsRow segments={group.segments} />}
-    {group.items.map((item) => {
+    {wrapItems(group, group.items.map((item) => {
+      const iconColumn = group.items.some((entry) => entry.icon);
       const notes = ([] as string[]).concat(item.note ?? []).filter(Boolean);
       const noteId = (index: number) => `${menuId}-${item.id}-note${index ? `-${index}` : ''}`;
       const context = item.contextGroups && onItemContext ? (element: HTMLButtonElement, point?: { x: number; y: number }) => onItemContext({ item, element, point }) : undefined;
@@ -98,9 +104,22 @@ export function MenuGroups({ groups, menuId, selectionStyle, onChoose, onItemCon
         onPointerDown={context && ((event) => { if (event.pointerType !== 'touch') return; cancelPress(); const element = event.currentTarget; const { clientX: x, clientY: y } = event; press.current = { x, y, timer: window.setTimeout(() => { press.current = undefined; suppressClick.current = true; context(element, { x, y }); }, LONG_PRESS_MS) }; })}
         onPointerMove={context && ((event) => { if (press.current && Math.hypot(event.clientX - press.current.x, event.clientY - press.current.y) > LONG_PRESS_SLOP_PX) cancelPress(); })}
         onPointerUp={context && cancelPress} onPointerCancel={context && cancelPress}
-      >{item.checked && selectionStyle === 'check' && <span className="menu-check" aria-hidden="true">✓</span>}<span className={item.wrapLabel ? 'menu-item-label menu-item-label--wrap' : 'menu-item-label'}>{item.label}</span></button>{notes.map((note, index) => <div className="action-menu-note" role="presentation" id={noteId(index)} key={index}>{note}</div>)}</Fragment>;
-    })}
+      >{item.checked !== undefined && selectionStyle === 'check' && <span className="menu-check" aria-hidden="true">{item.checked ? '✓' : ''}</span>}{iconColumn && <span className="menu-icon" aria-hidden="true">{item.icon === 'add' ? '+' : ''}</span>}<span className={item.wrapLabel ? 'menu-item-label menu-item-label--wrap' : 'menu-item-label'}>{item.label}</span></button>{notes.map((note, index) => <div className="action-menu-note" role="presentation" id={noteId(index)} key={index}>{note}</div>)}</Fragment>;
+    }))}
   </div>)}</>;
+}
+
+const wrapItems = (group: MenuGroup, items: ReactNode) => group.scroll ? <MenuScrollList>{items}</MenuScrollList> : items;
+
+/** The scrolling box of a `scroll` group. On open it scrolls the checked item to the middle of the box (only the box, never the page). */
+function MenuScrollList({ children }: { children: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const list = box.current;
+    const checked = list?.querySelector<HTMLElement>('[aria-checked="true"]');
+    if (list && checked) list.scrollTop = checked.offsetTop - (list.clientHeight - checked.offsetHeight) / 2;
+  }, []);
+  return <div className="action-menu-scroll" ref={box}>{children}</div>;
 }
 
 /** A segmented row inside a menu. Left, Right, Home, and End move to a segment and choose it, wrapping at the ends; Up and Down leave the row. */

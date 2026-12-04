@@ -92,6 +92,57 @@ test('trip profiles sort by name and by recent use in the header menu', async ({
   expect((await listed(page, tripProfileSwitcher(page), 'Trip profile', PROFILES)).slice(0, 2)).toEqual(['Profile 2', 'Profile 10']);
 });
 
+// Decision 0096: the choices are flat rows in a scrolling list; the commands sit below it, after a separator, and stay in view.
+test('the scenario list scrolls above pinned commands, and choices and commands look different', async ({ page }) => {
+  await openGolden(page);
+  const NAMES = Array.from({ length: 10 }, (_, index) => `Plan ${String(index + 1).padStart(2, '0')}`);
+  for (const name of NAMES) await create(page, scenarioSwitcher(page), 'Scenario actions', 'New scenario…', name, 'Create scenario');
+  await expect(scenarioSwitcher(page)).toHaveAccessibleName('Scenario: Plan 10');
+
+  await openMenu(page, scenarioSwitcher(page), 'Scenario actions');
+  const menu = page.getByRole('menu', { name: 'Scenario actions', exact: true });
+  const list = menu.locator('.action-menu-scroll');
+  const newScenario = menu.getByRole('menuitem', { name: 'New scenario…', exact: true });
+  const rename = menu.getByRole('menuitem', { name: 'Rename scenario…', exact: true });
+  const openItem = list.getByRole('menuitemradio', { name: 'Plan 10', exact: true });
+  const otherItem = list.getByRole('menuitemradio', { name: 'Plan 09', exact: true });
+  const inside = async (inner: Locator, outer: Locator) => { const a = (await inner.boundingBox())!; const b = (await outer.boundingBox())!; return a.y >= b.y - 1 && a.y + a.height <= b.y + b.height + 1; };
+
+  // The list is a box of about eight rows that scrolls; the commands are outside it and below it, still on screen.
+  const overflow = await list.evaluate((element) => ({ scrolls: element.scrollHeight > element.clientHeight, height: element.clientHeight }));
+  expect(overflow.scrolls).toBe(true);
+  expect(overflow.height).toBeLessThanOrEqual(280);
+  await expect(list.getByRole('menuitem')).toHaveCount(0);
+  await expect(menu.locator('.action-menu-group', { has: page.locator('.action-menu-label', { hasText: 'Scenarios' }) }).getByRole('menuitem', { name: 'New scenario…' })).toHaveCount(0);
+  const listBox = (await list.boundingBox())!;
+  expect((await newScenario.boundingBox())!.y).toBeGreaterThanOrEqual(listBox.y + listBox.height);
+  await expect(newScenario).toBeInViewport();
+
+  // The open scenario is scrolled into view when the menu opens.
+  expect(await inside(openItem, list)).toBe(true);
+
+  // A choice is a flat row (transparent border); a command keeps its border. The check column is reserved on every choice, and the + column on every command of its group.
+  const border = (locator: Locator) => locator.evaluate((element) => getComputedStyle(element).borderTopColor);
+  expect(await border(otherItem)).toBe('rgba(0, 0, 0, 0)');
+  expect(await border(newScenario)).not.toBe('rgba(0, 0, 0, 0)');
+  const labelX = async (locator: Locator) => (await locator.locator('.menu-item-label').boundingBox())!.x;
+  expect(await labelX(openItem)).toBe(await labelX(otherItem));
+  expect(await labelX(newScenario)).toBe(await labelX(rename));
+  await expect(newScenario.locator('.menu-icon')).toHaveText('+');
+  await expect(rename.locator('.menu-icon')).toHaveText('');
+
+  // Arrow keys scroll the list: the focused row stays inside the box all the way down.
+  await page.keyboard.press('Escape');
+  await scenarioSwitcher(page).focus();
+  await page.keyboard.press('ArrowDown');
+  await expect(list.getByRole('menuitemradio').first()).toBeFocused();
+  for (let step = 0; step < 9; step += 1) await page.keyboard.press('ArrowDown');
+  const focusedBox = await page.evaluate(() => { const rect = document.activeElement!.getBoundingClientRect(); return { top: rect.top, bottom: rect.bottom }; });
+  const afterBox = (await menu.locator('.action-menu-scroll').boundingBox())!;
+  expect(focusedBox.top).toBeGreaterThanOrEqual(afterBox.y - 1);
+  expect(focusedBox.bottom).toBeLessThanOrEqual(afterBox.y + afterBox.height + 1);
+});
+
 test('the sort row is a segmented control: the menu stays open and re-sorts at once, and keys treat it as one stop', async ({ page }) => {
   await openGolden(page);
   for (const name of SCENARIOS) await create(page, scenarioSwitcher(page), 'Scenario actions', 'New scenario…', name, 'Create scenario');
