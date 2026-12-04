@@ -28,6 +28,11 @@
 .action-menu-label { padding: var(--space-1) 5px 2px; color: var(--color-text-muted); font-size: var(--font-size-caption); font-weight: var(--font-weight-bold); text-transform: uppercase; }
 .action-menu-note { padding: 0 var(--space-2) 5px; color: var(--color-text-muted); font-size: var(--font-size-caption); }
 .action-menu-separator { height: 1px; margin: 3px 0; background: var(--color-border); }
+/* Decision 0095: a view setting drawn as a segmented row at the top of a menu, not as menu items. */
+.menu-segments { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: 2px 5px; }
+.menu-segments-label { color: var(--color-text-muted); font-size: var(--font-size-caption); font-weight: var(--font-weight-bold); text-transform: uppercase; }
+.action-menu .menu-segments .segmented { height: 26px; }
+.action-menu .segmented__segment { justify-content: center; }
 .action-menu button { display: flex; align-items: center; min-width: 0; text-align: left; white-space: nowrap; }
 .action-menu .menu-item-label { min-width: 0; }
 .action-menu .menu-item-label--wrap { white-space: normal; overflow-wrap: anywhere; }

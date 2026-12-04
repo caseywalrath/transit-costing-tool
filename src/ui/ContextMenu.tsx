@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { MenuGroups, moveMenuFocus, type MenuGroup, type MenuItem, type MenuSelectEvent } from './menuItems';
+import { MenuGroups, menuEntries, moveMenuFocus, type MenuGroup, type MenuItem, type MenuSelectEvent } from './menuItems';
 
 const EDGE_PX = 8;
 
@@ -19,7 +19,7 @@ export function ContextMenu({ heading, groups, point, onChoose, onClose }: { hea
     const rect = menuRef.current?.getBoundingClientRect();
     if (rect) setPosition({ x: Math.max(EDGE_PX, Math.min(point.x, window.innerWidth - rect.width - EDGE_PX)), y: Math.max(EDGE_PX, Math.min(point.y, window.innerHeight - rect.height - EDGE_PX)) });
     // The clamped position applies on the next render, so focusing must not scroll: a scroll closes the menu.
-    menuRef.current?.querySelector<HTMLButtonElement>('[role^="menuitem"]:not(:disabled)')?.focus({ preventScroll: true });
+    menuEntries(menuRef.current)[0]?.focus({ preventScroll: true });
   }, [point.x, point.y]);
 
   useEffect(() => {

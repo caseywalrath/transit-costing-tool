@@ -104,9 +104,10 @@ test('the Project and Scenario menus open with ArrowDown, close with Escape, and
     await page.keyboard.press('ArrowDown');
     const menu = page.getByRole('menu', { name: menuName, exact: true });
     await expect(menu).toBeVisible();
-    // Decision 0093 item 3: the menu starts with a "Sort by" group, so the list's own radios are counted within its group.
-    await expect(menu.locator('.action-menu-group', { has: page.locator('.action-menu-label', { hasText: groupLabel }) }).getByRole('menuitemradio', { checked: true })).toHaveCount(1);
-    await expect(menu.getByRole('menuitemradio').first()).toBeFocused();
+    // Decision 0095: the menu starts with a "Sort by" row, so the list's own radios are counted within its group, and ArrowDown opens on the first listed item, not on the sort row.
+    const listed = menu.locator('.action-menu-group', { has: page.locator('.action-menu-label', { hasText: groupLabel }) }).getByRole('menuitemradio');
+    await expect(listed.and(page.locator('[aria-checked="true"]'))).toHaveCount(1);
+    await expect(listed.first()).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(menu).toHaveCount(0);
     await expect(switcher).toBeFocused();

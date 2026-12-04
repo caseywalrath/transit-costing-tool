@@ -33,9 +33,19 @@ describe('sortListItems', () => {
 });
 
 describe('sortByGroup', () => {
-  it('has two radio items and checks the current mode', () => {
+  it('is a segmented row with no menu items, and it checks the current mode', () => {
     const group = sortByGroup('recent', () => undefined);
-    expect(group.label).toBe('Sort by');
-    expect(group.items.map((entry) => [entry.id, entry.label, entry.checked])).toEqual([['sort-name', 'Name', false], ['sort-recent', 'Recently used', true]]);
+    expect(group.items).toEqual([]);
+    expect(group.segments?.label).toBe('Sort by');
+    expect(group.segments?.value).toBe('recent');
+    expect(group.segments?.options.map((option) => [option.value, option.text, option.title])).toEqual([['name', 'Name', 'Name'], ['recent', 'Recent', 'Recently used']]);
+  });
+
+  it('reports the chosen mode', () => {
+    const chosen: string[] = [];
+    const group = sortByGroup('name', (mode) => chosen.push(mode));
+    group.segments?.onChange('recent');
+    group.segments?.onChange('name');
+    expect(chosen).toEqual(['recent', 'name']);
   });
 });

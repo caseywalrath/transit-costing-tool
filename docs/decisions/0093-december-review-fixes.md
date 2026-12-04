@@ -44,7 +44,7 @@ The user reviewed the app on 2026-12-03 and raised six items. The agent's findin
 1. The Project, Scenario, Trip profile, and Blocking scenario lists can be sorted by **Name** or by **Recently used**. Name is the default.
 2. Name sorting compares names without regard to case and compares digits as numbers ("Scenario 2" before "Scenario 10"). Equal names are ordered by ID.
 3. Recently used is the time this device last made the item the working item: the open Project, the open Scenario, the working Trip profile, or the working Blocking scenario. Used items come first, newest first. Items never used on this device follow in Name order.
-4. Each list kind has one sort choice on the device, shared by every menu that lists that kind. It is chosen in a "Sort by" group at the top of the menu.
+4. Each list kind has one sort choice on the device, shared by every menu that lists that kind. It is chosen in a "Sort by" group at the top of the menu. (Amended by Decision 0095: the group is a segmented Name | Recent row, not two radio items.)
 5. Both the sort choice and the use times are device-local preferences. They are not Scenario data and are not in backups.
 6. True "most recently edited" (a stored `lastEditedAt` touched by every write) is not built. It would need a database upgrade, a backup schema change, and a write in every save path.
 7. Out of scope: the Route list, Runtime profile list, Compare tab pickers, and the Cost basis list.

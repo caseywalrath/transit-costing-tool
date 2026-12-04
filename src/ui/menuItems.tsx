@@ -10,7 +10,13 @@ export type MenuItem = {
   /** Actions on the object this item names, shown in a context menu on right-click, the context-menu key, Shift+F10, or a touch long-press (Decision 0064). */ contextGroups?: () => MenuGroup[];
   /** The context menu's heading and accessible name prefix. Defaults to `label`. */ contextHeading?: string;
 };
-export type MenuGroup = { label?: string; items: MenuItem[] };
+/**
+ * A row of two to four exclusive choices drawn as a segmented control inside a menu (a view setting such as a list's sort, not a command).
+ * Choosing a segment calls `onChange` and leaves the menu open. The segments are `menuitemradio` buttons in a labelled group, but arrow-key
+ * movement treats the row as one stop (the checked segment), and open-focus and type-ahead skip it.
+ */
+export type MenuSegments = { label: string; options: Array<{ value: string; text: string; title?: string }>; value: string; onChange: (value: string) => void };
+export type MenuGroup = { label?: string; items: MenuItem[]; segments?: MenuSegments };
 export type ContextRequest = { item: MenuItem; element: HTMLButtonElement; point?: { x: number; y: number } };
 
 const LONG_PRESS_MS = 500;
@@ -19,12 +25,34 @@ const LONG_PRESS_SLOP_PX = 10;
 /** True for the keys that open a context menu from the keyboard: the ContextMenu key and Shift+F10. */
 export function isContextMenuKey(event: KeyboardEvent): boolean { return event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10'); }
 
-/** Arrow, Home, and End movement between the enabled items of a menu (WAI-ARIA menu pattern). Returns true when it handled the key. */
+const isSegment = (button: HTMLButtonElement) => button.dataset.menuSegment !== undefined;
+const enabledMenuItems = (container: HTMLElement | null) => [...container?.querySelectorAll<HTMLButtonElement>('[role^="menuitem"]:not(:disabled)') ?? []];
+
+/** The items that a menu focuses when it opens and that type-ahead searches: every enabled item except a segmented row's buttons. */
+export function menuEntries(container: HTMLElement | null): HTMLButtonElement[] {
+  const all = enabledMenuItems(container);
+  const entries = all.filter((button) => !isSegment(button));
+  // A menu with no enabled item besides its sort row (an empty list) still opens on the row's checked segment.
+  return entries.length ? entries : all.filter((button) => button.getAttribute('aria-checked') === 'true');
+}
+
+/** Arrow, Home, and End movement between the enabled items of a menu (WAI-ARIA menu pattern). A segmented row is one stop. Returns true when it handled the key. */
 export function moveMenuFocus(event: KeyboardEvent, container: HTMLElement | null): boolean {
-  const items = [...container?.querySelectorAll<HTMLButtonElement>('[role^="menuitem"]:not(:disabled)') ?? []];
-  const current = items.indexOf(document.activeElement as HTMLButtonElement);
-  const next = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1 : event.key === 'ArrowDown' ? (current + 1 + items.length) % items.length : event.key === 'ArrowUp' ? (current - 1 + items.length) % items.length : undefined;
-  if (next === undefined) return typeAhead(event, items, current);
+  // Only the checked segment of a row is a stop; the row's own keys (Left, Right, Home, End) are handled by the row and do not reach here.
+  const items = enabledMenuItems(container).filter((button) => !isSegment(button) || button.getAttribute('aria-checked') === 'true');
+  // Focus on an unchecked segment counts as the row's stop, so Up and Down leave the row from where it is.
+  const active = document.activeElement as HTMLButtonElement | null;
+  const stop = active && isSegment(active) ? active.closest('[role="group"]')?.querySelector<HTMLButtonElement>('[aria-checked="true"]') ?? active : active;
+  const current = items.indexOf(stop as HTMLButtonElement);
+  const entries = items.filter((button) => !isSegment(button));
+  // Home and End go to the first and last listed item, like the open focus; the sort row is reached with ArrowUp.
+  const next = event.key === 'ArrowDown' ? (current + 1 + items.length) % items.length : event.key === 'ArrowUp' ? (current - 1 + items.length) % items.length : undefined;
+  if (event.key === 'Home' || event.key === 'End') {
+    event.preventDefault();
+    (event.key === 'Home' ? entries[0] : entries[entries.length - 1])?.focus();
+    return true;
+  }
+  if (next === undefined) return typeAhead(event, entries, entries.indexOf(active as HTMLButtonElement));
   event.preventDefault();
   items[next]?.focus();
   return true;
@@ -58,6 +86,7 @@ export function MenuGroups({ groups, menuId, selectionStyle, onChoose, onItemCon
   return <>{groups.map((group, groupIndex) => <div className="action-menu-group" key={`${group.label ?? 'commands'}-${groupIndex}`}>
     {groupIndex > 0 && <div className="action-menu-separator" role="separator" />}
     {group.label && <div className="action-menu-label" role="presentation">{group.label}</div>}
+    {group.segments && <MenuSegmentsRow segments={group.segments} />}
     {group.items.map((item) => {
       const notes = ([] as string[]).concat(item.note ?? []).filter(Boolean);
       const noteId = (index: number) => `${menuId}-${item.id}-note${index ? `-${index}` : ''}`;
@@ -72,4 +101,30 @@ export function MenuGroups({ groups, menuId, selectionStyle, onChoose, onItemCon
       >{item.checked && selectionStyle === 'check' && <span className="menu-check" aria-hidden="true">✓</span>}<span className={item.wrapLabel ? 'menu-item-label menu-item-label--wrap' : 'menu-item-label'}>{item.label}</span></button>{notes.map((note, index) => <div className="action-menu-note" role="presentation" id={noteId(index)} key={index}>{note}</div>)}</Fragment>;
     })}
   </div>)}</>;
+}
+
+/** A segmented row inside a menu. Left, Right, Home, and End move to a segment and choose it, wrapping at the ends; Up and Down leave the row. */
+function MenuSegmentsRow({ segments }: { segments: MenuSegments }) {
+  const buttons = useRef<Array<HTMLButtonElement | null>>([]);
+  const { options, value, onChange } = segments;
+  function move(event: KeyboardEvent<HTMLButtonElement>, index: number) {
+    const last = options.length - 1;
+    const target = event.key === 'ArrowRight' ? (index === last ? 0 : index + 1) : event.key === 'ArrowLeft' ? (index === 0 ? last : index - 1) : event.key === 'Home' ? 0 : event.key === 'End' ? last : undefined;
+    if (target === undefined) return;
+    // The menu would otherwise treat Home and End as a move to its first and last item.
+    event.preventDefault();
+    event.stopPropagation();
+    buttons.current[target]?.focus();
+    if (options[target]!.value !== value) onChange(options[target]!.value);
+  }
+  return <div className="menu-segments" role="group" aria-label={segments.label}>
+    <span className="menu-segments-label" aria-hidden="true">{segments.label}</span>
+    <div className="segmented">
+      {options.map((option, index) => {
+        const checked = option.value === value;
+        return <button key={option.value} ref={(element) => { buttons.current[index] = element; }} type="button" role="menuitemradio" aria-checked={checked} data-menu-segment="" title={option.title} aria-label={option.title}
+          className="segmented__segment" onClick={() => { if (!checked) onChange(option.value); }} onKeyDown={(event) => move(event, index)}>{option.text}</button>;
+      })}
+    </div>
+  </div>;
 }

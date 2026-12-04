@@ -1,9 +1,9 @@
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { ContextMenu } from './ContextMenu';
-import { MenuGroups, moveMenuFocus, type ContextRequest, type MenuGroup, type MenuItem, type MenuSelectEvent } from './menuItems';
+import { MenuGroups, menuEntries, moveMenuFocus, type ContextRequest, type MenuGroup, type MenuItem, type MenuSelectEvent } from './menuItems';
 import { rememberDialogInvoker } from './ModalDialog';
 
-export type { MenuGroup, MenuItem, MenuSelectEvent } from './menuItems';
+export type { MenuGroup, MenuItem, MenuSegments, MenuSelectEvent } from './menuItems';
 
 /** Compact, keyboard-operable action menu used by workspace headers. */
 export function MenuButton({ label, menuLabel, groups, disabled = false, fieldLabel, triggerRef: externalTriggerRef, selectionStyle = 'check', triggerClassName, triggerAriaLabel, triggerContent, menuAlign = 'end', onTriggerModifierClick, fixedMenu = false, triggerTitle }: { label: string; menuLabel: string; groups: MenuGroup[]; disabled?: boolean; fieldLabel?: string; triggerRef?: { current: HTMLButtonElement | null }; selectionStyle?: 'check' | 'highlight'; triggerClassName?: string; triggerAriaLabel?: string; /** Replaces the label text inside the trigger (the header switchers show a caption and a name). */ triggerContent?: ReactNode; /** Which edge of the trigger the menu lines up with. */ menuAlign?: 'start' | 'end'; /** A click on the trigger with Ctrl or ⌘ held runs this and does not open the menu. */ onTriggerModifierClick?: () => void; /** Places the menu by window position, so a scrolling or clipping ancestor (the pinned table headings) cannot cut it off. The menu closes when the window scrolls or resizes. */ fixedMenu?: boolean; /** The trigger's tooltip (an icon-only trigger shows its accessible label instead). */ triggerTitle?: string }) {
@@ -15,7 +15,7 @@ export function MenuButton({ label, menuLabel, groups, disabled = false, fieldLa
   const menuId = useId();
   const items = groups.flatMap((group) => group.items);
   const focusItem = (index: number) => window.setTimeout(() => {
-    const focusable = [...rootRef.current?.querySelectorAll<HTMLButtonElement>('[role^="menuitem"]:not(:disabled)') ?? []];
+    const focusable = menuEntries(rootRef.current);
     focusable[Math.max(0, Math.min(index, focusable.length - 1))]?.focus();
   });
   // Focus goes back to the trigger at once, not in a later timer. A timer could fire after the next control had been focused, pull the focus
