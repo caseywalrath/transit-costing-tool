@@ -33,9 +33,13 @@ async function listed(page: Page, trigger: Locator, menuName: string, wanted: st
   return names.filter((name) => wanted.includes(name));
 }
 
+// Decision 0095: the sort choice is a segmented row at the top of the menu. Choosing a segment keeps the menu open, so the helper closes it.
 async function chooseSort(page: Page, trigger: Locator, menuName: string, sort: 'Name' | 'Recently used') {
   await openMenu(page, trigger, menuName);
-  await page.getByRole('menu', { name: menuName, exact: true }).getByRole('menuitemradio', { name: sort, exact: true }).click();
+  const segment = page.getByRole('menu', { name: menuName, exact: true }).getByRole('menuitemradio', { name: sort, exact: true });
+  await segment.click();
+  await expect(segment).toHaveAttribute('aria-checked', 'true');
+  await page.keyboard.press('Escape');
 }
 
 test('scenarios sort by name and by recent use, and the choice survives a reload', async ({ page }) => {
@@ -86,4 +90,58 @@ test('trip profiles sort by name and by recent use in the header menu', async ({
   await page.getByRole('button', { name: 'Blocking', exact: true }).click();
   await expect(tripProfileSwitcher(page)).toBeVisible({ timeout: 30_000 });
   expect((await listed(page, tripProfileSwitcher(page), 'Trip profile', PROFILES)).slice(0, 2)).toEqual(['Profile 2', 'Profile 10']);
+});
+
+test('the sort row is a segmented control: the menu stays open and re-sorts at once, and keys treat it as one stop', async ({ page }) => {
+  await openGolden(page);
+  for (const name of SCENARIOS) await create(page, scenarioSwitcher(page), 'Scenario actions', 'New scenario…', name, 'Create scenario');
+  await chooseScenario(page, 'Scenario 10');
+  await chooseScenario(page, 'Scenario 2');
+  await expect(scenarioSwitcher(page)).toHaveAccessibleName('Scenario: Scenario 2');
+
+  const menu = page.getByRole('menu', { name: 'Scenario actions', exact: true });
+  const sortRow = menu.getByRole('group', { name: 'Sort by', exact: true });
+  const listedItems = menu.locator('.action-menu-group', { has: page.locator('.action-menu-label', { hasText: 'Scenarios' }) }).getByRole('menuitemradio');
+  const wantedNames = async () => (await listedItems.allTextContents()).map((text) => text.replace(/^✓/, '').trim()).filter((text) => SCENARIOS.includes(text));
+  const nameSegment = sortRow.getByRole('menuitemradio', { name: 'Name', exact: true });
+  const recentSegment = sortRow.getByRole('menuitemradio', { name: 'Recently used', exact: true });
+
+  // ArrowDown from the switcher opens on the first listed scenario, not on the sort row.
+  await scenarioSwitcher(page).focus();
+  await page.keyboard.press('ArrowDown');
+  await expect(menu).toBeVisible();
+  await expect(listedItems.first()).toBeFocused();
+  await expect(nameSegment).toHaveAttribute('aria-checked', 'true');
+  expect(await wantedNames()).toEqual(['alpha', 'Scenario 2', 'Scenario 10']);
+
+  // ArrowUp from the first item reaches the sort row (one stop: the checked segment). Right chooses Recent, and the list re-sorts with the menu open.
+  await page.keyboard.press('ArrowUp');
+  await expect(nameSegment).toBeFocused();
+  await page.keyboard.press('ArrowRight');
+  await expect(recentSegment).toBeFocused();
+  await expect(recentSegment).toHaveAttribute('aria-checked', 'true');
+  await expect(menu).toBeVisible();
+  expect((await wantedNames()).slice(0, 2)).toEqual(['Scenario 2', 'Scenario 10']);
+
+  // Home and End stay inside the row; Down leaves it for the first listed item.
+  await page.keyboard.press('Home');
+  await expect(nameSegment).toBeFocused();
+  await expect(nameSegment).toHaveAttribute('aria-checked', 'true');
+  await page.keyboard.press('End');
+  await expect(recentSegment).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(listedItems.first()).toBeFocused();
+
+  // Type-ahead skips the segments: "n" goes to "New scenario…", not to "Name".
+  await page.keyboard.press('n');
+  await expect(menu.getByRole('menuitem', { name: /^New scenario/ }).first()).toBeFocused();
+
+  // A click on a segment also keeps the menu open.
+  await nameSegment.click();
+  await expect(menu).toBeVisible();
+  expect(await wantedNames()).toEqual(['alpha', 'Scenario 2', 'Scenario 10']);
+
+  await page.keyboard.press('Escape');
+  await expect(menu).toHaveCount(0);
+  await expect(scenarioSwitcher(page)).toBeFocused();
 });

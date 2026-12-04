@@ -125,10 +125,10 @@ export async function chooseBlockingScenario(page: Page, name: string) {
 /** The names of the listed Blocking Scenarios. Opens the menu, reads it, and closes it with Escape. */
 export async function blockingScenarioNames(page: Page): Promise<string[]> {
   await openMenu(page, blockingScenarioMenu(page), 'Blocking scenario');
-  const names = await page.getByRole('menu', { name: 'Blocking scenario', exact: true }).getByRole('menuitemradio').allTextContents();
+  // Decision 0095: the menu starts with a "Sort by" row whose two segments are radio items too (`data-menu-segment`); they are not Blocking scenarios.
+  const names = await page.getByRole('menu', { name: 'Blocking scenario', exact: true }).locator('[role="menuitemradio"]:not([data-menu-segment])').allTextContents();
   await page.keyboard.press('Escape');
-  // Decision 0093 item 3: the menu starts with a "Sort by" group of two radio items, which are not Blocking scenarios.
-  return names.map((name) => name.trim()).filter((name) => name.replace(/^✓/, '').trim() !== 'Name' && name.replace(/^✓/, '').trim() !== 'Recently used');
+  return names.map((name) => name.trim());
 }
 
 /** The Shift controls (UR-15: a mode of the Trips selection bar, `role="toolbar"`). Only the live copy is visible, so this finds one. */

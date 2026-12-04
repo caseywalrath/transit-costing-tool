@@ -30,12 +30,14 @@ export function sortListItems<T>(items: readonly T[], mode: ListSortMode, name: 
   });
 }
 
-/** The "Sort by" group that starts a sorted list's menu (Decision 0093 item 3.4). */
-export function sortByGroup(mode: ListSortMode, onChange: (mode: ListSortMode) => void, idPrefix = ''): MenuGroup {
-  return { label: 'Sort by', items: [
-    { id: `${idPrefix}sort-name`, label: 'Name', checked: mode === 'name', onSelect: () => onChange('name') },
-    { id: `${idPrefix}sort-recent`, label: 'Recently used', checked: mode === 'recent', onSelect: () => onChange('recent') },
-  ] };
+/** The "Sort by" row that starts a sorted list's menu: a Name | Recent segmented control with no menu items (Decision 0093 item 3.4, amended by Decision 0095). */
+export function sortByGroup(mode: ListSortMode, onChange: (mode: ListSortMode) => void): MenuGroup {
+  return { items: [], segments: {
+    label: 'Sort by',
+    options: [{ value: 'name', text: 'Name', title: 'Name' }, { value: 'recent', text: 'Recent', title: 'Recently used' }],
+    value: mode,
+    onChange: (value) => onChange(value === 'recent' ? 'recent' : 'name'),
+  } };
 }
 
 // The preferences are external state, so every subscriber re-renders when either changes. The snapshot is cached by the stored text.
