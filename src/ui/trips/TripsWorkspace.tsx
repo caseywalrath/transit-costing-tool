@@ -860,15 +860,15 @@ export function TripsWorkspace({ service, tripService, plannedFrequencyService, 
   const [blockingScenarioSort, setBlockingScenarioSort] = useListSort('blockingScenario');
   const tripProfileMenu: MenuGroup[] = [
     sortByGroup(tripProfileSort, setTripProfileSort),
-    { label: 'Profiles', items: sortListItems(tripProfiles, tripProfileSort, (profile) => profile.name, (profile) => profile.id, recentUse).map((profile) => ({ id: profile.id, label: profile.name, checked: profile.id === tripProfileId, disabled: tripProfileBusy, onSelect: () => requestShiftAndDraftScopeChange(() => onTripProfileChange(profile.id)) })) },
+    { label: 'Profiles', scroll: true, items: sortListItems(tripProfiles, tripProfileSort, (profile) => profile.name, (profile) => profile.id, recentUse).map((profile) => ({ id: profile.id, label: profile.name, checked: profile.id === tripProfileId, disabled: tripProfileBusy, onSelect: () => requestShiftAndDraftScopeChange(() => onTripProfileChange(profile.id)) })) },
     { items: [
-      { id: 'new', label: 'New trip profile…', disabled: tripProfileBusy, onSelect: () => requestShiftAndDraftScopeChange(onTripProfileCreate) },
+      { id: 'new', label: 'New trip profile…', icon: 'add', disabled: tripProfileBusy, onSelect: () => requestShiftAndDraftScopeChange(onTripProfileCreate) },
       { id: 'rename', label: 'Rename profile…', disabled: !tripProfileId || tripProfileBusy, onSelect: onTripProfileRename },
       { id: 'copy', label: 'Copy profile…', disabled: !tripProfileId || tripProfileBusy, onSelect: onTripProfileCopy },
       { id: 'delete', label: 'Delete profile…', destructive: true, disabled: !tripProfileId || tripProfileBusy, onSelect: onTripProfileDelete },
     ] },
   ];
-  const tripBlockingScenarioMenu: MenuGroup[] = [sortByGroup(blockingScenarioSort, setBlockingScenarioSort), { label: 'Blocking scenarios', items: [
+  const tripBlockingScenarioMenu: MenuGroup[] = [sortByGroup(blockingScenarioSort, setBlockingScenarioSort), { label: 'Blocking scenarios', scroll: true, items: [
     ...(!blockingScenarios.length || !tripBlockingScenarioId ? [{ id: 'none', label: 'No blocking scenario', checked: true, disabled: tripProfileBusy, onSelect: () => requestShiftScopeChange(() => setTripBlockingScenarioId('')) }] : []),
     ...sortListItems(blockingScenarios, blockingScenarioSort, (scenario) => scenario.name, (scenario) => scenario.id, recentUse).map((scenario) => ({ id: scenario.id, label: scenario.name, checked: scenario.id === tripBlockingScenarioId, disabled: tripProfileBusy, onSelect: () => requestShiftScopeChange(() => setTripBlockingScenarioId(scenario.id)) })),
   ] }, { items: [blockingScenarioCommands.items.create, blockingScenarioCommands.items.duplicate, blockingScenarioCommands.items.rename, blockingScenarioCommands.items.remove] }];

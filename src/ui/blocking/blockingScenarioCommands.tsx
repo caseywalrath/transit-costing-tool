@@ -80,7 +80,7 @@ export function useBlockingScenarioCommands({ blockingService, scenarioId, tripP
   }
 
   const items: BlockingScenarioCommands['items'] = {
-    create: { id: 'new', label: 'New blocking scenario…', restoreFocus: false, disabled: blocked || !tripProfileId, onSelect: () => { onBeforeCreate?.(); setDialog({ mode: 'create', value: '' }); } },
+    create: { id: 'new', label: 'New blocking scenario…', icon: 'add', restoreFocus: false, disabled: blocked || !tripProfileId, onSelect: () => { onBeforeCreate?.(); setDialog({ mode: 'create', value: '' }); } },
     duplicate: { id: 'duplicate', label: 'Duplicate blocking scenario…', restoreFocus: false, disabled: !selected || blocked, onSelect: () => { if (selected) setDialog({ mode: 'duplicate', value: selected.name + ' Copy' }); } },
     rename: { id: 'rename', label: 'Rename blocking scenario…', restoreFocus: false, disabled: !selected || blocked, onSelect: () => { if (selected) setDialog({ mode: 'rename', value: selected.name }); } },
     remove: { id: 'delete', label: 'Delete blocking scenario…', destructive: true, restoreFocus: false, disabled: !selected || blocked, onSelect: () => void requestDelete() },

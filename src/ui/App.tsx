@@ -506,15 +506,16 @@ export function App({ service, tripService, blockingService, costingService, com
   ];
   const projectActions: MenuGroup[] = [
     sortByGroup(projectSort, setProjectSort),
-    { label: 'Projects', items: [
-      ...byIdAndName(projects, projectSort).map((project) => ({ id: `project-${project.id}`, label: project.name, checked: project.id === projectId, wrapLabel: true, onSelect: () => openProject(project), contextGroups: () => projectContextGroups(project), contextHeading: project.name })),
-      { id: 'new-project', label: 'New project…', onSelect: () => setNameDialog({ title: 'New project', submitLabel: 'New project',action: createNewProject }) },
-      { id: 'new-project-gtfs', label: 'New project from GTFS feed…', disabled: !gtfsImportService, onSelect: () => requestRouteNavigation(() => setGtfsImportLevel('A')) },
+    // Decision 0096: the projects are a scrolling list of choices; the commands that follow it stay in view.
+    { label: 'Projects', scroll: true, items: byIdAndName(projects, projectSort).map((project) => ({ id: `project-${project.id}`, label: project.name, checked: project.id === projectId, wrapLabel: true, onSelect: () => openProject(project), contextGroups: () => projectContextGroups(project), contextHeading: project.name })) },
+    { items: [
+      { id: 'new-project', label: 'New project…', icon: 'add', onSelect: () => setNameDialog({ title: 'New project', submitLabel: 'New project',action: createNewProject }) },
+      { id: 'new-project-gtfs', label: 'New project from GTFS feed…', icon: 'add', wrapLabel: true, disabled: !gtfsImportService, onSelect: () => requestRouteNavigation(() => setGtfsImportLevel('A')) },
+      { id: 'rename-project', label: 'Rename project…', disabled: !selectedProject, onSelect: () => setNameDialog({ title: 'Rename project', label: 'Project name', initialValue: selectedProject?.name, submitLabel: 'Rename', action: renameCurrentProject }) },
     ] },
-    { items: [{ id: 'rename-project', label: 'Rename project…', disabled: !selectedProject, onSelect: () => setNameDialog({ title: 'Rename project', label: 'Project name', initialValue: selectedProject?.name, submitLabel: 'Rename', action: renameCurrentProject }) }] },
     { label: 'Project data', items: [
       { id: 'backup-project', label: 'Back up project (JSON)', disabled: !projectId, note: [protection.lastBackupExportedAt ? `Last backup: ${formatBackupTime(protection.lastBackupExportedAt)}` : 'No backup exported yet', ...(protection.persistentStorage === 'denied' || protection.persistentStorage === 'unavailable' ? ['This browser may clear local data. Export backups regularly.'] : [])], onSelect: () => { void exportJson(); } },
-      { id: 'export-project-gtfs', label: 'Export open scenario as GTFS feed…', disabled: !records || !gtfsExportService, onSelect: () => requestRouteNavigation(() => setGtfsExportOpen(true)) },
+      { id: 'export-project-gtfs', label: 'Export open scenario as GTFS feed…', wrapLabel: true, disabled: !records || !gtfsExportService, onSelect: () => requestRouteNavigation(() => setGtfsExportOpen(true)) },
       { id: 'restore-project', label: 'Restore project from backup…', onSelect: () => importRef.current?.click() },
       ...(restorePoints ? [
         ...(latestUndo ? [{ id: 'undo-latest', label: restorePointCommandLabel(latestUndo), wrapLabel: true, onSelect: () => requestUndo(latestUndo.id) }] : []),
@@ -537,22 +538,21 @@ export function App({ service, tripService, blockingService, costingService, com
   ];
   const scenarioActions: MenuGroup[] = [
     sortByGroup(scenarioSort, setScenarioSort),
-    { label: 'Scenarios', items: [
-      ...byIdAndName(scenarios, scenarioSort).map((scenario) => ({ id: `scenario-${scenario.id}`, label: scenario.name, checked: scenario.id === scenarioId, wrapLabel: true, onSelect: () => openScenario(scenario), contextGroups: () => scenarioContextGroups(scenario), contextHeading: scenario.name })),
-      { id: 'new-scenario', label: 'New scenario…', disabled: !records, onSelect: () => setNameDialog({ title: 'New scenario', label: 'Scenario name', submitLabel: 'Create scenario', action: addScenario }) },
-      { id: 'new-scenario-gtfs', label: 'New scenario from GTFS feed…', disabled: !records || !gtfsImportService, onSelect: () => requestRouteNavigation(() => setGtfsImportLevel('B')) },
-    ] },
+    // Decision 0096: the scenarios are a scrolling list of choices; the commands that follow it stay in view.
+    { label: 'Scenarios', scroll: true, items: byIdAndName(scenarios, scenarioSort).map((scenario) => ({ id: `scenario-${scenario.id}`, label: scenario.name, checked: scenario.id === scenarioId, wrapLabel: true, onSelect: () => openScenario(scenario), contextGroups: () => scenarioContextGroups(scenario), contextHeading: scenario.name })) },
     { items: [
+      { id: 'new-scenario', label: 'New scenario…', icon: 'add', disabled: !records, onSelect: () => setNameDialog({ title: 'New scenario', label: 'Scenario name', submitLabel: 'Create scenario', action: addScenario }) },
+      { id: 'new-scenario-gtfs', label: 'New scenario from GTFS feed…', icon: 'add', wrapLabel: true, disabled: !records || !gtfsImportService, onSelect: () => requestRouteNavigation(() => setGtfsImportLevel('B')) },
       { id: 'rename-scenario', label: 'Rename scenario…', disabled: !records, onSelect: () => setNameDialog({ title: 'Rename scenario', label: 'Scenario name', initialValue: records?.scenario.name, submitLabel: 'Rename', action: renameCurrentScenario }) },
       { id: 'duplicate-scenario', label: 'Duplicate scenario…', disabled: !records, onSelect: () => setNameDialog({ title: 'Duplicate scenario', initialValue: `${records?.scenario.name ?? ''} Copy`, submitLabel: 'Duplicate', action: duplicateCurrentScenario }) },
     ] },
-    { label: 'Data', items: [{ id: 'export-scenario-gtfs', label: 'Export as GTFS feed…', disabled: !records || !gtfsExportService, onSelect: () => requestRouteNavigation(() => setGtfsExportOpen(true)) }] },
+    { label: 'Data', items: [{ id: 'export-scenario-gtfs', label: 'Export as GTFS feed…', wrapLabel: true, disabled: !records || !gtfsExportService, onSelect: () => requestRouteNavigation(() => setGtfsExportOpen(true)) }] },
     { items: [{ id: 'delete-scenario', label: 'Delete scenario…', disabled: !records, destructive: true, onSelect: () => requestRouteNavigation(deleteCurrentScenario) }] },
   ];
   const routeActions: MenuGroup[] = [
     { items: [
-      { id: 'new-route', label: 'New route', onSelect: () => requestRouteNavigation(() => { void addRoute(); }) },
-      { id: 'add-routes-gtfs', label: 'Add routes from GTFS feed…', disabled: !records || !gtfsImportService, onSelect: () => requestRouteNavigation(() => setGtfsImportLevel('C')) },
+      { id: 'new-route', label: 'New route', icon: 'add', onSelect: () => requestRouteNavigation(() => { void addRoute(); }) },
+      { id: 'add-routes-gtfs', label: 'Add routes from GTFS feed…', icon: 'add', wrapLabel: true, disabled: !records || !gtfsImportService, onSelect: () => requestRouteNavigation(() => setGtfsImportLevel('C')) },
       { id: 'rename-route', label: 'Rename route', disabled: !aggregate, onSelect: () => setNameDialog({ title: 'Rename route', label: 'Route name', initialValue: aggregate?.route.name, submitLabel: 'Rename', action: renameCurrentRoute }) },
       { id: 'duplicate-route', label: 'Duplicate route', disabled: !aggregate, onSelect: () => setNameDialog({ title: 'Duplicate route', label: 'Route name', initialValue: `${aggregate?.route.name || 'Untitled route'} Copy`, submitLabel: 'Duplicate', action: duplicateCurrentRoute }) },
     ] },
@@ -606,9 +606,9 @@ export function App({ service, tripService, blockingService, costingService, com
   const openTripProfileNew = () => setNameDialog({ title: 'New trip profile', label: 'Name', submitLabel: 'Create', action: createTripProfile });
   const tripProfileMenu: MenuGroup[] = [
     sortByGroup(tripProfileSort, setTripProfileSort),
-    { label: 'Profiles', items: byIdAndName(tripProfileList, tripProfileSort).map((profile) => ({ id: profile.id, label: profile.name, checked: profile.id === workspaceTripProfileId, disabled: tripProfileBusy, onSelect: () => { if (profile.id !== workspaceTripProfileId) requestRouteNavigation(() => setWorkspaceTripProfileId(profile.id)); } })) },
+    { label: 'Profiles', scroll: true, items: byIdAndName(tripProfileList, tripProfileSort).map((profile) => ({ id: profile.id, label: profile.name, checked: profile.id === workspaceTripProfileId, disabled: tripProfileBusy, onSelect: () => { if (profile.id !== workspaceTripProfileId) requestRouteNavigation(() => setWorkspaceTripProfileId(profile.id)); } })) },
     { items: [
-      { id: 'new', label: 'New trip profile…', disabled: tripProfileBusy, onSelect: () => requestRouteNavigation(openTripProfileNew) },
+      { id: 'new', label: 'New trip profile…', icon: 'add', disabled: tripProfileBusy, onSelect: () => requestRouteNavigation(openTripProfileNew) },
       { id: 'rename', label: 'Rename profile…', disabled: !selectedTripProfile || tripProfileBusy, onSelect: openTripProfileRename },
       { id: 'copy', label: 'Copy profile…', disabled: !selectedTripProfile || tripProfileBusy, onSelect: openTripProfileCopy },
       { id: 'delete', label: 'Delete profile…', destructive: true, disabled: !selectedTripProfile || tripProfileBusy, onSelect: () => requestRouteNavigation(deleteTripProfile) },
@@ -616,7 +616,7 @@ export function App({ service, tripService, blockingService, costingService, com
   ];
   const showContextLevels = Boolean(records) && (activeTab === 'trips' || activeTab === 'blocking' || activeTab === 'costing') && tripProfileList.length > 0;
   const selectedBlockingScenario = profileBlockingScenarios.find((item) => item.id === workspaceBlockingScenarioId);
-  const costingBlockingMenu: MenuGroup[] = [sortByGroup(blockingScenarioSort, setBlockingScenarioSort), { label: 'Blocking scenarios', items: byIdAndName(profileBlockingScenarios, blockingScenarioSort).map((item) => ({ id: item.id, label: item.name, checked: item.id === workspaceBlockingScenarioId, onSelect: () => requestRouteNavigation(() => {
+  const costingBlockingMenu: MenuGroup[] = [sortByGroup(blockingScenarioSort, setBlockingScenarioSort), { label: 'Blocking scenarios', scroll: true, items: byIdAndName(profileBlockingScenarios, blockingScenarioSort).map((item) => ({ id: item.id, label: item.name, checked: item.id === workspaceBlockingScenarioId, onSelect: () => requestRouteNavigation(() => {
     // Decision 0093 item 1.4: while the basis is Blocked, the new Blocking scenario is stored as the explicit Blocked choice.
     if (costBasisKind === 'blocked' && scenarioId) rememberCostBasis(scenarioId, { kind: 'blocked', blockingScenarioId: item.id });
     setWorkspaceBlockingScenarioId(item.id);

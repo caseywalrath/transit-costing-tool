@@ -416,7 +416,7 @@ export function BlockingWorkspace({ dataVersion, crumbSlot, tripProfileId, block
   const [blockingScenarioSort, setBlockingScenarioSort] = useListSort('blockingScenario');
   const blockingScenarioMenu: MenuGroup[] = [
     sortByGroup(blockingScenarioSort, setBlockingScenarioSort),
-    { label: 'Blocking scenarios', items: sortListItems(scenarioOptions, blockingScenarioSort, (scenario) => scenario.name, (scenario) => scenario.id, recentUse).map((scenario) => ({ id: scenario.id, label: scenario.name, checked: scenario.id === blockingScenarioId, disabled: busy, onSelect: () => { setScenarioSelectionCleared(false); setBlockingScenarioId(scenario.id); } })) },
+    { label: 'Blocking scenarios', scroll: true, items: sortListItems(scenarioOptions, blockingScenarioSort, (scenario) => scenario.name, (scenario) => scenario.id, recentUse).map((scenario) => ({ id: scenario.id, label: scenario.name, checked: scenario.id === blockingScenarioId, disabled: busy, onSelect: () => { setScenarioSelectionCleared(false); setBlockingScenarioId(scenario.id); } })) },
     { items: [
       scenarioCommands.items.create,
       { id: 'auto-build', label: 'Auto-blocking…', restoreFocus: false, disabled: busy || !profile, onSelect: () => setAutoBlocking({}) },

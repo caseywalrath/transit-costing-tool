@@ -111,6 +111,7 @@ Use it to understand terminology, relationships, and expected outputs. Do not co
 - `docs/decisions/`: accepted architectural decisions and consequences. Each record has a Status and a Date and names the decisions it supersedes.
 - `docs/decisions/0094-agent-guards.md`: the rules from `AGENTS.md` that are now checks (Bash guard, worker agent, changed-files check, layer import and repository contract tests). See "Agent guards" below.
 - `docs/decisions/0095-sort-row-in-list-menus.md`: the "Sort by" choice of the Project, Scenario, Trip profile, and Blocking scenario menus is a segmented row (`MenuGroup.segments`), not menu items.
+- `docs/decisions/0096-menu-choices-and-commands.md`: menus put choices (flat rows, scrolling list) before a separator and commands (bordered, "+" on New) after it.
 - `docs/implementation/`: phase-specific scope, work packages, and acceptance criteria.
 - `docs/implementation/ui-revision-plan.md`: the approved interface revision (Phase UR, Decision 0047), split into one-agent packages UR-0 to UR-12, with mockups and screenshots in `docs/implementation/ui-revision/`.
 - `docs/implementation/automatic-blocking.md`: the automatic blocking plan (Decision 0055), packages AB1 to AB5 for fresh-context implementers, with the approved mock-ups, screenshots, mock-up CSS, and a reference check script in `docs/implementation/automatic-blocking/`.

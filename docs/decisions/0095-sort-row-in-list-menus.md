@@ -23,7 +23,7 @@ Decision 0093 item 3 added a "Sort by" group of two radio items (Name, Recently 
 5. Keyboard:
    - ArrowDown from the trigger opens on the first listed item, not on the row (`menuEntries`). A menu with no enabled item besides the row (an empty list) opens on the row's checked segment.
    - The row is one arrow-key stop, its checked segment. ArrowUp from the first item reaches it, and ArrowDown leaves it.
-   - Left and Right move to the other segment and choose it, wrapping. Home and End select the first and last segment while focus is in the row. From a listed item, Home and End go to the first and last listed item, not to the row.
+   - Left and Right move to the other segment and choose it, wrapping. Home and End select the first and last segment while focus is in the row. From any other item, Home and End go to the first and last item of the menu (its commands included), not to the row.
    - Type-ahead skips the segments.
 6. The stored data, `sortListItems`, `useListSort`, the device preferences (`list-sort.v1`, `recent-use.v1`), the default (Name), and the sort rules of Decision 0093 items 3.1 to 3.3 and 3.5 to 3.7 are unchanged.
 7. No database, backup, or restore-point change.
