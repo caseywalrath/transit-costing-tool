@@ -121,6 +121,13 @@ test('the scenario list scrolls above pinned commands, and choices and commands 
   // The open scenario is scrolled into view when the menu opens.
   expect(await inside(openItem, list)).toBe(true);
 
+  // A re-sort with the menu open moves the open scenario (Plan 10 is now the most recently used, so it is first), and the box follows it.
+  await menu.getByRole('menuitemradio', { name: 'Recently used', exact: true }).click();
+  await expect(list.getByRole('menuitemradio').first()).toHaveText(/Plan 10/);
+  await expect.poll(() => inside(openItem, list)).toBe(true);
+  await menu.getByRole('menuitemradio', { name: 'Name', exact: true }).click();
+  await expect.poll(() => inside(openItem, list)).toBe(true);
+
   // A choice is a flat row (transparent border); a command keeps its border. The check column is reserved on every choice, and the + column on every command of its group.
   const border = (locator: Locator) => locator.evaluate((element) => getComputedStyle(element).borderTopColor);
   expect(await border(otherItem)).toBe('rgba(0, 0, 0, 0)');
@@ -128,8 +135,10 @@ test('the scenario list scrolls above pinned commands, and choices and commands 
   const labelX = async (locator: Locator) => (await locator.locator('.menu-item-label').boundingBox())!.x;
   expect(await labelX(openItem)).toBe(await labelX(otherItem));
   expect(await labelX(newScenario)).toBe(await labelX(rename));
-  await expect(newScenario.locator('.menu-icon')).toHaveText('+');
-  await expect(rename.locator('.menu-icon')).toHaveText('');
+  await expect(newScenario.locator('.menu-icon')).toHaveAttribute('data-icon', '+');
+  await expect(rename.locator('.menu-icon')).not.toHaveAttribute('data-icon', /.+/);
+  // The symbol is not part of the item's text.
+  await expect(newScenario).toHaveText('New scenario…');
 
   // Arrow keys scroll the list: the focused row stays inside the box all the way down.
   await page.keyboard.press('Escape');
@@ -138,6 +147,8 @@ test('the scenario list scrolls above pinned commands, and choices and commands 
   await expect(list.getByRole('menuitemradio').first()).toBeFocused();
   for (let step = 0; step < 9; step += 1) await page.keyboard.press('ArrowDown');
   const focusedBox = await page.evaluate(() => { const rect = document.activeElement!.getBoundingClientRect(); return { top: rect.top, bottom: rect.bottom }; });
+  // The focus ring is drawn inside the row, so the scrolling box does not clip it.
+  expect(await page.evaluate(() => getComputedStyle(document.activeElement!).outlineOffset)).toBe('-2px');
   const afterBox = (await menu.locator('.action-menu-scroll').boundingBox())!;
   expect(focusedBox.top).toBeGreaterThanOrEqual(afterBox.y - 1);
   expect(focusedBox.bottom).toBeLessThanOrEqual(afterBox.y + afterBox.height + 1);
@@ -187,7 +198,7 @@ test('the sort row is a segmented control: the menu stays open and re-sorts at o
   await page.keyboard.press('n');
   await expect(menu.getByRole('menuitem', { name: /^New scenario/ }).first()).toBeFocused();
 
-  // From a listed item, Home and End go to the first and last listed item, not to the sort row.
+  // From a listed item, Home and End go to the first and last item of the menu (commands included), not to the sort row.
   await page.keyboard.press('Home');
   await expect(listedItems.first()).toBeFocused();
   await page.keyboard.press('End');

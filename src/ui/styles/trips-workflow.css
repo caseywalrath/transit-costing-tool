@@ -40,8 +40,13 @@
 .action-menu [role="menuitemradio"]:not([data-menu-segment], :disabled, .menu-item-selected):hover { background: var(--color-surface-2); }
 .action-menu .menu-icon { display: inline-block; flex: none; width: var(--space-4); color: var(--color-accent); font-weight: var(--font-weight-bold); }
 .action-menu .menu-check { flex: none; }
+/* The symbol is drawn by CSS from `data-icon`, so it is not part of the item's text. */
+.action-menu .menu-icon::before { content: attr(data-icon); }
 /* A scrolling list of choices: about eight rows, so a ninth shows in part and signals that the list scrolls. The commands after it stay in view. */
-.action-menu-scroll { position: relative; display: grid; gap: 3px; max-height: min(280px, 40vh); overflow-y: auto; overscroll-behavior: contain; }
+.action-menu-scroll { position: relative; display: grid; gap: 3px; max-height: min(280px, 40vh); overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; }
+/* The rows fill the box, so the focus ring is drawn inside the row (as in the grids) and the box does not clip it. A long name wraps instead of adding a sideways scrollbar. */
+.action-menu-scroll :focus-visible { outline-offset: -2px; }
+.action-menu-scroll .menu-item-label { white-space: normal; overflow-wrap: anywhere; }
 .action-menu button { display: flex; align-items: center; min-width: 0; text-align: left; white-space: nowrap; }
 .action-menu .menu-item-label { min-width: 0; }
 .action-menu .menu-item-label--wrap { white-space: normal; overflow-wrap: anywhere; }

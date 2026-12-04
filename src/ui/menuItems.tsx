@@ -50,7 +50,7 @@ export function moveMenuFocus(event: KeyboardEvent, container: HTMLElement | nul
   const stop = active && isSegment(active) ? active.closest('[role="group"]')?.querySelector<HTMLButtonElement>('[aria-checked="true"]') ?? active : active;
   const current = items.indexOf(stop as HTMLButtonElement);
   const entries = items.filter((button) => !isSegment(button));
-  // Home and End go to the first and last listed item, like the open focus; the sort row is reached with ArrowUp.
+  // Home and End go to the first and last item of the menu (its commands included), like the open focus; the sort row is reached with ArrowUp.
   const next = event.key === 'ArrowDown' ? (current + 1 + items.length) % items.length : event.key === 'ArrowUp' ? (current - 1 + items.length) % items.length : undefined;
   if (event.key === 'Home' || event.key === 'End') {
     event.preventDefault();
@@ -104,21 +104,28 @@ export function MenuGroups({ groups, menuId, selectionStyle, onChoose, onItemCon
         onPointerDown={context && ((event) => { if (event.pointerType !== 'touch') return; cancelPress(); const element = event.currentTarget; const { clientX: x, clientY: y } = event; press.current = { x, y, timer: window.setTimeout(() => { press.current = undefined; suppressClick.current = true; context(element, { x, y }); }, LONG_PRESS_MS) }; })}
         onPointerMove={context && ((event) => { if (press.current && Math.hypot(event.clientX - press.current.x, event.clientY - press.current.y) > LONG_PRESS_SLOP_PX) cancelPress(); })}
         onPointerUp={context && cancelPress} onPointerCancel={context && cancelPress}
-      >{item.checked !== undefined && selectionStyle === 'check' && <span className="menu-check" aria-hidden="true">{item.checked ? '✓' : ''}</span>}{iconColumn && <span className="menu-icon" aria-hidden="true">{item.icon === 'add' ? '+' : ''}</span>}<span className={item.wrapLabel ? 'menu-item-label menu-item-label--wrap' : 'menu-item-label'}>{item.label}</span></button>{notes.map((note, index) => <div className="action-menu-note" role="presentation" id={noteId(index)} key={index}>{note}</div>)}</Fragment>;
+      >{item.checked !== undefined && selectionStyle === 'check' && <span className="menu-check" aria-hidden="true">{item.checked ? '✓' : ''}</span>}{iconColumn && <span className="menu-icon" aria-hidden="true" data-icon={item.icon === 'add' ? '+' : undefined} />}<span className={item.wrapLabel ? 'menu-item-label menu-item-label--wrap' : 'menu-item-label'}>{item.label}</span></button>{notes.map((note, index) => <div className="action-menu-note" role="presentation" id={noteId(index)} key={index}>{note}</div>)}</Fragment>;
     }))}
   </div>)}</>;
 }
 
 const wrapItems = (group: MenuGroup, items: ReactNode) => group.scroll ? <MenuScrollList>{items}</MenuScrollList> : items;
 
-/** The scrolling box of a `scroll` group. On open it scrolls the checked item to the middle of the box (only the box, never the page). */
+/**
+ * The scrolling box of a `scroll` group. It scrolls the checked item to the middle of the box (only the box, never the page) when the menu opens
+ * and again when the item moves because the list was re-sorted. Opening by ArrowDown or ArrowUp then focuses the first or last entry, and the
+ * browser scrolls that entry into view.
+ */
 function MenuScrollList({ children }: { children: ReactNode }) {
   const box = useRef<HTMLDivElement>(null);
+  const centeredAt = useRef<number | undefined>(undefined);
   useLayoutEffect(() => {
     const list = box.current;
     const checked = list?.querySelector<HTMLElement>('[aria-checked="true"]');
-    if (list && checked) list.scrollTop = checked.offsetTop - (list.clientHeight - checked.offsetHeight) / 2;
-  }, []);
+    if (!list || !checked || centeredAt.current === checked.offsetTop) return;
+    centeredAt.current = checked.offsetTop;
+    list.scrollTop = checked.offsetTop - (list.clientHeight - checked.offsetHeight) / 2;
+  });
   return <div className="action-menu-scroll" ref={box}>{children}</div>;
 }
 
