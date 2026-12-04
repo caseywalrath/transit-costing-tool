@@ -29,15 +29,30 @@ const isSegment = (button: HTMLButtonElement) => button.dataset.menuSegment !== 
 const enabledMenuItems = (container: HTMLElement | null) => [...container?.querySelectorAll<HTMLButtonElement>('[role^="menuitem"]:not(:disabled)') ?? []];
 
 /** The items that a menu focuses when it opens and that type-ahead searches: every enabled item except a segmented row's buttons. */
-export function menuEntries(container: HTMLElement | null): HTMLButtonElement[] { return enabledMenuItems(container).filter((button) => !isSegment(button)); }
+export function menuEntries(container: HTMLElement | null): HTMLButtonElement[] {
+  const all = enabledMenuItems(container);
+  const entries = all.filter((button) => !isSegment(button));
+  // A menu with no enabled item besides its sort row (an empty list) still opens on the row's checked segment.
+  return entries.length ? entries : all.filter((button) => button.getAttribute('aria-checked') === 'true');
+}
 
 /** Arrow, Home, and End movement between the enabled items of a menu (WAI-ARIA menu pattern). A segmented row is one stop. Returns true when it handled the key. */
 export function moveMenuFocus(event: KeyboardEvent, container: HTMLElement | null): boolean {
   // Only the checked segment of a row is a stop; the row's own keys (Left, Right, Home, End) are handled by the row and do not reach here.
   const items = enabledMenuItems(container).filter((button) => !isSegment(button) || button.getAttribute('aria-checked') === 'true');
-  const current = items.indexOf(document.activeElement as HTMLButtonElement);
-  const next = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1 : event.key === 'ArrowDown' ? (current + 1 + items.length) % items.length : event.key === 'ArrowUp' ? (current - 1 + items.length) % items.length : undefined;
-  if (next === undefined) { const entries = items.filter((button) => !isSegment(button)); return typeAhead(event, entries, entries.indexOf(document.activeElement as HTMLButtonElement)); }
+  // Focus on an unchecked segment counts as the row's stop, so Up and Down leave the row from where it is.
+  const active = document.activeElement as HTMLButtonElement | null;
+  const stop = active && isSegment(active) ? active.closest('[role="group"]')?.querySelector<HTMLButtonElement>('[aria-checked="true"]') ?? active : active;
+  const current = items.indexOf(stop as HTMLButtonElement);
+  const entries = items.filter((button) => !isSegment(button));
+  // Home and End go to the first and last listed item, like the open focus; the sort row is reached with ArrowUp.
+  const next = event.key === 'ArrowDown' ? (current + 1 + items.length) % items.length : event.key === 'ArrowUp' ? (current - 1 + items.length) % items.length : undefined;
+  if (event.key === 'Home' || event.key === 'End') {
+    event.preventDefault();
+    (event.key === 'Home' ? entries[0] : entries[entries.length - 1])?.focus();
+    return true;
+  }
+  if (next === undefined) return typeAhead(event, entries, entries.indexOf(active as HTMLButtonElement));
   event.preventDefault();
   items[next]?.focus();
   return true;

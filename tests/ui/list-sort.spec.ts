@@ -136,6 +136,12 @@ test('the sort row is a segmented control: the menu stays open and re-sorts at o
   await page.keyboard.press('n');
   await expect(menu.getByRole('menuitem', { name: /^New scenario/ }).first()).toBeFocused();
 
+  // From a listed item, Home and End go to the first and last listed item, not to the sort row.
+  await page.keyboard.press('Home');
+  await expect(listedItems.first()).toBeFocused();
+  await page.keyboard.press('End');
+  await expect(menu.getByRole('menuitem').last()).toBeFocused();
+
   // A click on a segment also keeps the menu open.
   await nameSegment.click();
   await expect(menu).toBeVisible();
