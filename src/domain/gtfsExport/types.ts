@@ -28,6 +28,14 @@ export interface GtfsExportStopIssue {
   stopId: string;
   /** Only for `gtfsExport.stopIdConflict`: metres between this record and the first record of the same stop ID. */
   distanceMeters?: number;
+  /** The record's own location, for the location issues (`stopIdConflict`, `stopFarFromNeighbors`). */
+  latitude?: number;
+  longitude?: number;
+  /**
+   * Only for `gtfsExport.stopIdConflict` (Decision 0097 item 1): the first record of the same stop ID, which gives the exported stop its
+   * location. Its pattern is absent when the first record is a Route stop.
+   */
+  first?: { stopName: string; patternName?: string; latitude: number; longitude: number };
 }
 
 /** A Route stop as it is stored. `stopCode` is blank when the Route stop has no stop ID. */
@@ -115,7 +123,8 @@ export type GtfsExportIssueCode =
   | 'gtfsExport.routeSkipped'
   | 'gtfsExport.daySkipped'
   | 'gtfsExport.ownCountsNotExpressed'
-  | 'gtfsExport.blockServesUnselectedRoute';
+  | 'gtfsExport.blockServesUnselectedRoute'
+  | 'gtfsExport.stopFarFromNeighbors';
 
 /**
  * A refusal or warning of the feed builder. Each field names what the issue concerns; a field that does not apply is left out. The
@@ -135,6 +144,23 @@ export interface GtfsExportIssue {
   blockLabel?: string;
   /** Only for `gtfsExport.stopIdConflict`: metres between this record and the first record of the same stop ID. */
   distanceMeters?: number;
+  /** The record's own location, for the location issues (`stopIdConflict`, `stopFarFromNeighbors`). */
+  latitude?: number;
+  longitude?: number;
+  /**
+   * Only for `gtfsExport.stopIdConflict` (Decision 0097 item 1): the first record of the same stop ID, which gives the exported stop its
+   * location. Its pattern is absent when the first record is a Route stop.
+   */
+  first?: { stopName: string; patternName?: string; latitude: number; longitude: number };
+  /**
+   * Only for `gtfsExport.stopFarFromNeighbors` (Decision 0097 item 2): the neighbouring stop compared with, the straight-line miles to it,
+   * and the miles the pattern runs between them. Without pattern miles, `neighborStopName` names both neighbours, `straightMiles` is the
+   * distance through this stop and `directMiles` the distance between the neighbours.
+   */
+  neighborStopName?: string;
+  straightMiles?: number;
+  patternMiles?: number;
+  directMiles?: number;
 }
 
 /** One file of the feed as text: LF line endings, no byte order mark (Decision 0090 item 4). */

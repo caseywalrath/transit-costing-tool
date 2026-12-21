@@ -137,10 +137,43 @@ describe('problems', () => {
 
   it('gives one plain message per code, and the stop ID and distance for a conflict', () => {
     const rows = problemRows(refusals);
-    expect(rows.map((row) => row.problem)).toEqual(['No location', 'Same stop ID at two places', 'Agency name is blank']);
-    expect(rows[1].stop).toBe('Alameda (stop ID 1002, 42 m from the first)');
+    expect(rows.map((row) => row.problem)).toEqual(['No location', 'Same stop ID entered at two locations more than 30 m apart', 'Agency name is blank']);
+    expect(rows[1].stop).toBe('Alameda (stop ID 1002, 136 ft from the first)');
     expect(rows[0]).toMatchObject({ routeId: 'r1', patternId: 'p1' });
     expect(rows[2].routeId).toBeUndefined();
+  });
+
+  it('names both locations of a conflict, the distance in miles, and what to correct (Decision 0097 item 1)', () => {
+    const [row] = problemRows([{
+      code: 'gtfsExport.stopIdConflict',
+      routeName: 'Federal BRT',
+      patternName: 'BRT WGRD - ENG',
+      stopName: 'Wagon Road',
+      stopId: '26103',
+      distanceMeters: 19935,
+      latitude: 39.733214,
+      longitude: -104.994497,
+      first: { stopName: 'Wagon Road', patternName: 'BRT-N ENG - WGRD', latitude: 39.912268, longitude: -104.994497 },
+    }]);
+    expect(row.stop).toBe('Wagon Road (stop ID 26103) at 39.733214, -104.994497 is 12.4 mi from Wagon Road on pattern BRT-N ENG - WGRD at 39.912268, -104.994497. '
+      + 'Correct the wrong location, or give one of them another stop ID.');
+  });
+
+  it('groups far-from-neighbor warnings with their figures (Decision 0097 item 2)', () => {
+    const groups = warningGroups([{
+      code: 'gtfsExport.stopFarFromNeighbors',
+      routeName: 'Federal BRT',
+      patternName: 'BRT WGRD - ENG',
+      stopName: 'Wagon Road',
+      latitude: 39.733214,
+      longitude: -104.994497,
+      neighborStopName: '112th Ave & Federal Blvd SB',
+      straightMiles: 11.18,
+      patternMiles: 2.625,
+    }]);
+    expect(groups[0].text).toBe('1 stop or timepoint is much farther from its neighbor than its pattern runs; its location may be mistyped.');
+    expect(groups[0].details).toEqual(['Route Federal BRT; pattern BRT WGRD - ENG; stop Wagon Road; its location (39.733214, -104.994497) is 11.2 mi in a straight line '
+      + 'from 112th Ave & Federal Blvd SB, but the pattern runs 2.6 mi between them; check the location (or the pattern\'s miles)']);
   });
 
   it('writes the list as CSV with every problem and a guard against formula text', () => {

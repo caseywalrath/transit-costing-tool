@@ -5,7 +5,7 @@
 import { directionDisplayName, orderPatterns, patternDirectionGroups, type DirectionGroup } from '../directions';
 import { serviceDayAbbreviation } from '../serviceDays';
 import { stopTimeRows, type StopTimeRow } from '../stopTimes';
-import { sortedPoints } from '../stops';
+import { hasCoordinates, sortedPoints } from '../stops';
 import type {
   BlockingBlock,
   EntityId,
@@ -22,6 +22,7 @@ import { agencyRefusals, exportRange } from './checks';
 import { type CalendarHoliday, type CalendarPlan, gtfsDateFromIso, planCalendar } from './calendar';
 import { compareCodeUnits, coordinateText, csvTable, gtfsClock, gtfsHhmm, milesText, type CsvCell } from './csvText';
 import { patternShapePoints, shapesText, type ExportShape } from './shapes';
+import { farFromNeighbors } from './locationChecks';
 import { rowMiles } from './stopTimes';
 import { exportStops } from './stops';
 import type {
@@ -151,6 +152,8 @@ export function buildGtfsExport(input: BuildGtfsExportInput): GtfsExportResult {
   });
   refusals.push(...stopResult.refusals);
   warnings.push(...stopResult.warnings);
+  // Decision 0097 item 2: a stop or timepoint implausibly far from its neighbours on a pattern.
+  for (const route of exported) warnings.push(...farStopWarnings(route));
 
   // Decision 0090 item 16: holidays name a service day of the Scenario, fall in the range and appear once. These are the settings' own rules,
   // so a breach throws instead of becoming a refusal.
@@ -392,6 +395,47 @@ function tripRecords(input: TripRecordsInput): TripRecord[] {
     }
   }
   return records;
+}
+
+/**
+ * Decision 0097 item 2. The `gtfsExport.stopFarFromNeighbors` warnings of one exported Route: for each of its exported patterns, its rows in
+ * order with each row's own location (the timepoint's location on this pattern, or the Route stop's) and its miles along the pattern.
+ */
+function farStopWarnings(route: ExportedRoute): GtfsExportIssue[] {
+  const { aggregate, set } = route;
+  const stopById = new Map((set?.stops ?? []).map((stop) => [stop.id, stop] as const));
+  const warnings: GtfsExportIssue[] = [];
+  for (const { pattern } of route.patterns) {
+    const rows = stopTimeRows({ pattern, set, nodes: aggregate.nodes });
+    const miles = rowMiles(rows, pattern, set);
+    const timepointLocations = set?.timepointLocationsByPatternId?.[pattern.id] ?? {};
+    const stops = rows.map((row, index) => {
+      const location = row.kind === 'timepoint' ? timepointLocations[row.patternPointId] : stopById.get(row.stopId ?? '');
+      return {
+        name: row.name,
+        ...(hasCoordinates(location) ? { latitude: location.latitude, longitude: location.longitude } : {}),
+        miles: miles[index],
+      };
+    });
+    for (const far of farFromNeighbors(stops)) {
+      const stop = stops[far.index];
+      warnings.push({
+        code: 'gtfsExport.stopFarFromNeighbors',
+        routeId: aggregate.route.id,
+        routeName: aggregate.route.name,
+        patternId: pattern.id,
+        patternName: pattern.name,
+        stopName: stop.name,
+        latitude: stop.latitude,
+        longitude: stop.longitude,
+        neighborStopName: far.neighborName,
+        straightMiles: far.straightMiles,
+        ...(far.patternMiles === undefined ? {} : { patternMiles: far.patternMiles }),
+        ...(far.directMiles === undefined ? {} : { directMiles: far.directMiles }),
+      });
+    }
+  }
+  return warnings;
 }
 
 /** The stop ID of a stop time row, from E1's maps. Every row of an exported pattern has one (E1 maps refused records too). */

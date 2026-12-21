@@ -126,6 +126,28 @@ describe('buildGtfsExport: refusals (Decision 0090 item 19) write nothing', () =
   });
 });
 
+describe('buildGtfsExport: a location far from its pattern neighbors (Decision 0097 item 2)', () => {
+  it('warns about a timepoint with a mistyped latitude and still writes the feed', () => {
+    const input = miniInput();
+    // Bravo on C→A, stop ID 2002 (no other record shares it): 0.2° of latitude off, about 14 miles from both neighbors.
+    input.routeStopSets[0].timepointLocationsByPatternId!['pattern-ca']['pp-ca-bravo'] = { latitude: 39.9181, longitude: -105.0001 };
+
+    const result = buildGtfsExport(input);
+    const far = result.warnings.filter((issue) => issue.code === 'gtfsExport.stopFarFromNeighbors');
+
+    expect(result.refusals).toEqual([]);
+    expect(result.files.length).toBeGreaterThan(0);
+    expect(far).toHaveLength(1);
+    expect(far[0]).toMatchObject({ routeId: 'route-t1', patternId: 'pattern-ca', stopName: 'Bravo', latitude: 39.9181, longitude: -105.0001, patternMiles: 3 });
+    expect(far[0].neighborStopName).toBe('Charlie');
+    expect(far[0].straightMiles).toBeGreaterThan(10);
+  });
+
+  it('gives no such warning for the README Scenario', () => {
+    expect(buildGtfsExport(miniInput()).warnings.map((issue) => issue.code)).not.toContain('gtfsExport.stopFarFromNeighbors');
+  });
+});
+
 describe('buildGtfsExport: skipped records and warnings (Decision 0090 items 2, 15 and 20)', () => {
   it('skips a Route with no Trips in the profile and lists it (gtfsExport.routeSkipped)', () => {
     const input = miniInput();
