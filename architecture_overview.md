@@ -344,7 +344,7 @@ Decision 0089. A GTFS feed (ZIP or folder) is read in a Web Worker: `src/persist
 
 ## GTFS Export Model
 
-Decision 0090. `src/domain/gtfsExport/` builds a GTFS feed from a Scenario as pure text files: stop identity (shared stop IDs within 30 m merge, missing IDs generated), calendar from a date range and holidays, trips with derived stop times, blocks, straight-line shapes, feed info, checks and a report. `src/application/gtfsExport/` reads the Scenario, runs the build in a Web Worker (a whole large feed takes 3–5 s), saves the remembered `Scenario.gtfsExportSettings` (backup schema 18) and writes a stored ZIP. The dialog is in `src/ui/gtfsExport/`. Every export imports back through the GTFS import with the same trips, times and blocks (`roundTrip.test.ts`).
+Decision 0090. `src/domain/gtfsExport/` builds a GTFS feed from a Scenario as pure text files: stop identity (shared stop IDs within 30 m merge, missing IDs generated), calendar from a date range and holidays, trips with derived stop times, blocks, straight-line shapes, feed info, checks and a report. Decision 0097 adds location checks: a stop ID conflict names both locations, and `locationChecks.ts` warns about a stop implausibly far from its pattern neighbours. `src/application/gtfsExport/` reads the Scenario, runs the build in a Web Worker (a whole large feed takes 3–5 s), saves the remembered `Scenario.gtfsExportSettings` (backup schema 18) and writes a stored ZIP. The dialog is in `src/ui/gtfsExport/`. Every export imports back through the GTFS import with the same trips, times and blocks (`roundTrip.test.ts`).
 
 ## Scenario Comparison Model
 

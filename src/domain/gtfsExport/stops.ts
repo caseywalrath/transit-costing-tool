@@ -168,7 +168,19 @@ export function exportStops(input: ExportStopInput): ExportStopsResult {
         }
         continue;
       }
-      refusals.push({ ...issueOf('gtfsExport.stopIdConflict', other), distanceMeters });
+      // Decision 0097 item 1: the refusal names both locations, so the planner can see which one is wrong.
+      refusals.push({
+        ...issueOf('gtfsExport.stopIdConflict', other),
+        distanceMeters,
+        latitude: other.location.latitude,
+        longitude: other.location.longitude,
+        first: {
+          stopName: first.stopName,
+          ...(first.patternName === undefined ? {} : { patternName: first.patternName }),
+          latitude: first.location.latitude,
+          longitude: first.location.longitude,
+        },
+      });
     }
   }
   stops.sort((left, right) => compareStopIds(left.stopId, right.stopId));

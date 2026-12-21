@@ -1,7 +1,7 @@
 // What the GTFS export dialog holds and decides (Decision 0090; card E4), apart from drawing it: the draft of the planner's choices, the
 // request it makes, which holiday dates may be added, and the plain-words text of each refusal and warning. Pure.
 
-import { describeIssue } from '../../domain/gtfsExport/checks';
+import { describeIssue, distanceText, locationText } from '../../domain/gtfsExport/checks';
 import { csvTable } from '../../domain/gtfsExport/csvText';
 import { gtfsDateFromIso } from '../../domain/gtfsExport/calendar';
 import type { GtfsExportIssue, GtfsExportIssueCode } from '../../domain/gtfsExport/types';
@@ -163,7 +163,7 @@ export function timeZoneChoices(extra?: string): string[] {
 /** One refusal, in the words the Problems table shows. */
 const REFUSAL_TEXT: Partial<Record<GtfsExportIssueCode, string>> = {
   'gtfsExport.stopUnlocated': 'No location',
-  'gtfsExport.stopIdConflict': 'Same stop ID at two places',
+  'gtfsExport.stopIdConflict': 'Same stop ID entered at two locations more than 30 m apart',
   'gtfsExport.directionUnassigned': 'Pattern has no Outbound or Inbound direction',
   'gtfsExport.tripTimeMissing': 'A trip has no time at a stop',
   'gtfsExport.rangeEmpty': 'The date range has no dates',
@@ -177,15 +177,27 @@ export function refusalText(issue: GtfsExportIssue): string {
   return REFUSAL_TEXT[issue.code] ?? issue.code;
 }
 
-/** The stop or timepoint cell: its name, with the stop ID and the distance for a conflict. */
+/**
+ * The stop or timepoint cell: its name. For a conflict (Decision 0097 item 1), also the stop ID, both locations, the distance between
+ * them, and what to correct.
+ */
 export function stopCell(issue: GtfsExportIssue): string {
   const name = issue.stopName ?? '';
   if (issue.code === 'gtfsExport.stopIdConflict') {
-    const apart = issue.distanceMeters === undefined ? '' : `, ${Math.round(issue.distanceMeters)} m from the first`;
-    return `${name} (stop ID ${issue.stopId ?? ''}${apart})`;
+    const miles = issue.distanceMeters === undefined ? undefined : issue.distanceMeters / METERS_PER_MILE;
+    const first = issue.first;
+    if (first === undefined || issue.latitude === undefined || issue.longitude === undefined) {
+      return `${name} (stop ID ${issue.stopId ?? ''}${miles === undefined ? '' : `, ${distanceText(miles)} from the first`})`;
+    }
+    const firstWhere = first.patternName ? `on pattern ${first.patternName}` : 'in the Route stops';
+    const away = miles === undefined ? 'is not' : `is ${distanceText(miles)} from`;
+    return `${name} (stop ID ${issue.stopId ?? ''}) at ${locationText(issue.latitude, issue.longitude)} ${away} ${first.stopName} ${firstWhere} `
+      + `at ${locationText(first.latitude, first.longitude)}. Correct the wrong location, or give one of them another stop ID.`;
   }
   return name;
 }
+
+const METERS_PER_MILE = 1609.344;
 
 /** The refusals as rows the table shows: every refusal, in the builder's order. */
 export interface ProblemRow {
@@ -240,6 +252,7 @@ const WARNING_TEXT: Partial<Record<GtfsExportIssueCode, (count: number) => strin
   'gtfsExport.routeSkipped': (count) => `${plural(count, 'Route has no trips on this Trip profile and is skipped.', 'Routes have no trips on this Trip profile and are skipped.')}`,
   'gtfsExport.daySkipped': (count) => `${plural(count, 'service day has no trips and is left out of the calendar.', 'service days have no trips and are left out of the calendar.')}`,
   'gtfsExport.ownCountsNotExpressed': (count) => `${plural(count, 'Route uses its own annual service days; the feed uses the Scenario calendar for it.', 'Routes use their own annual service days; the feed uses the Scenario calendar for them.')}`,
+  'gtfsExport.stopFarFromNeighbors': (count) => `${plural(count, 'stop or timepoint is much farther from its neighbor than its pattern runs; its location may be mistyped.', 'stops or timepoints are much farther from their neighbors than their patterns run; their locations may be mistyped.')}`,
   'gtfsExport.blockServesUnselectedRoute': (count) => `${plural(count, 'block also serves a Route that is not exported; its block ID is kept on the exported trips.', 'blocks also serve Routes that are not exported; their block IDs are kept on the exported trips.')}`,
 };
 

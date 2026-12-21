@@ -131,6 +131,16 @@ describe('exportStops: same stop ID (Decision 0090 item 5)', () => {
     expect(result.stops.find((stop) => stop.stopId === '1001')?.latitude).toBe(39.7);
   });
 
+  it('names both locations of a conflict and the first record\'s stop and pattern (Decision 0097 item 1)', () => {
+    const second = routeWith('route-t2', 'T2', [onePoint('pat-t2', 'pp-t2', 'n-alpha', '1001', north(39.7, 40))]);
+    const [refusal] = exportStops(inputOf([fixtureRoute(), second])).refusals;
+
+    expect(refusal.latitude).toBeCloseTo(north(39.7, 40), 9);
+    expect(refusal.longitude).toBe(-105);
+    expect(refusal.first).toMatchObject({ stopName: 'Alpha', latitude: 39.7, longitude: -105 });
+    expect(refusal.first?.patternName).toBeDefined();
+  });
+
   it('merges within 30 m and refuses beyond it', () => {
     const within = exportStops(inputOf([fixtureRoute(), routeWith('route-t2', 'T2', [onePoint('pat-t2', 'pp-t2', 'n-alpha', '1001', north(39.7, 29))])]));
     const beyond = exportStops(inputOf([fixtureRoute(), routeWith('route-t2', 'T2', [onePoint('pat-t2', 'pp-t2', 'n-alpha', '1001', north(39.7, 31))])]));
