@@ -2,18 +2,13 @@
 // otherwise from great-circle distances between stops. The feed's shape_dist_traveled is never read.
 
 import { greatCircleMiles } from '../geo';
+import { type Coordinates, placeOnLine } from '../patternLines';
 import { compareTripsByOrigin } from './directionsFromFeed';
 import type { Row } from './feedTables';
 import type { FeedShapePoint } from './routeFromFeed';
 import type { FeedTrip } from './tripsOnDate';
 
-export interface Coordinates {
-  latitude: number;
-  longitude: number;
-}
-
-/** Decision 0089 item 29. A timepoint farther than this from the shape means the shape does not describe the pattern. */
-export const MAX_SHAPE_OFFSET_MILES = 0.25;
+export type { Coordinates };
 
 const MILES_PER_HUNDREDTH = 100;
 
@@ -83,7 +78,7 @@ export function measurePattern({ stops, pointAt, shape }: PatternMeasureInput): 
   });
   if (located.length < 2) return { cumulativeMiles: pointAt.map(() => 0), method: 'unmeasured' };
 
-  const along = shape ? projectOntoShape(shape, located.map((entry) => entry.at)) : undefined;
+  const along = shape ? placeOnLine(orderedShape(shape), located.map((entry) => entry.at))?.along : undefined;
   const relative = along ? along.map((value) => value - along[0]) : straightLineChain(stops, located);
   const method = along ? 'shape' : 'straightLine';
 
@@ -119,80 +114,9 @@ function straightLineChain(
   return relative;
 }
 
-/**
- * The distance along the shape of each point, projected in order. Each point takes the nearest place on the shape at or after the
- * previous point's place. Returns undefined when the shape has fewer than two points or a point is more than 0.25 miles from it.
- */
-function projectOntoShape(shapeInput: readonly FeedShapePoint[], points: readonly Coordinates[]): number[] | undefined {
-  const shape = [...shapeInput].sort((a, b) => a.sequence - b.sequence);
-  if (shape.length < 2) return undefined;
-
-  const meanLatitude = shape.reduce((sum, point) => sum + point.latitude, 0) / shape.length;
-  const longitudeScale = Math.cos(toRadians(meanLatitude));
-  const starts: number[] = [0];
-  const lengths: number[] = [];
-  for (let index = 0; index < shape.length - 1; index += 1) {
-    const length = greatCircleMiles(shape[index], shape[index + 1]);
-    lengths.push(length);
-    starts.push(starts[index] + length);
-  }
-
-  const along: number[] = [];
-  let segment = 0;
-  let previousAlong = 0;
-  for (const point of points) {
-    let best: { distance: number; along: number; segment: number } | undefined;
-    for (let index = segment; index < lengths.length; index += 1) {
-      const start = shape[index];
-      const end = shape[index + 1];
-      const length = lengths[index];
-      let fraction: number;
-      if (length === 0) {
-        if (starts[index] < previousAlong) continue;
-        fraction = 0;
-      } else {
-        // On the segment the previous point was on, a point may not be placed behind that point.
-        const earliest = index === segment ? clamp((previousAlong - starts[index]) / length, 0, 1) : 0;
-        fraction = Math.max(earliest, closestFraction(start, end, point, longitudeScale));
-      }
-      const at = {
-        latitude: start.latitude + fraction * (end.latitude - start.latitude),
-        longitude: start.longitude + fraction * (end.longitude - start.longitude),
-      };
-      const distance = greatCircleMiles(point, at);
-      const candidateAlong = starts[index] + fraction * length;
-      const better = best === undefined
-        || distance < best.distance - 1e-12
-        || (Math.abs(distance - best.distance) <= 1e-12 && candidateAlong < best.along);
-      if (better) best = { distance, along: candidateAlong, segment: index };
-    }
-    if (best === undefined || best.distance > MAX_SHAPE_OFFSET_MILES) return undefined;
-    along.push(best.along);
-    previousAlong = best.along;
-    segment = best.segment;
-  }
-  return along;
-}
-
-// The nearest fraction along one segment, measured in a flat frame. Over a few hundred metres the flat frame is accurate enough
-// to choose the place; the distance that is reported is still great-circle.
-function closestFraction(start: Coordinates, end: Coordinates, point: Coordinates, longitudeScale: number): number {
-  const startX = start.longitude * longitudeScale;
-  const dx = end.longitude * longitudeScale - startX;
-  const dy = end.latitude - start.latitude;
-  const lengthSquared = dx * dx + dy * dy;
-  if (lengthSquared === 0) return 0;
-  const px = point.longitude * longitudeScale - startX;
-  const py = point.latitude - start.latitude;
-  return clamp((px * dx + py * dy) / lengthSquared, 0, 1);
-}
-
-function clamp(value: number, low: number, high: number): number {
-  return Math.min(high, Math.max(low, value));
-}
-
-function toRadians(degrees: number): number {
-  return (degrees * Math.PI) / 180;
+/** A shape's points in the order of their sequence. */
+export function orderedShape(shape: readonly FeedShapePoint[]): FeedShapePoint[] {
+  return [...shape].sort((a, b) => a.sequence - b.sequence);
 }
 
 export function roundMiles(miles: number): number {

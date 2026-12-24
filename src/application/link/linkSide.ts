@@ -130,6 +130,7 @@ function lineMark(records: ScenarioRecords, routeId: EntityId, used: ReadonlySet
       }),
       [...(set?.placementsByPatternId[pattern.id] ?? [])].sort((left, right) => (left.afterPatternPointId < right.afterPatternPointId ? -1 : left.afterPatternPointId > right.afterPatternPointId ? 1 : left.sequence - right.sequence))
         .map((placement) => [placement.afterPatternPointId, stops.get(placement.stopId) ?? null]),
+      ...(set?.linesByPatternId?.[pattern.id] ? [set.linesByPatternId[pattern.id]] : []),
     ]),
   ]);
 }

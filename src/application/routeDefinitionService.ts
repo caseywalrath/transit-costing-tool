@@ -14,6 +14,7 @@ import type { Block, BlockActivity, Node, PatternStopPlacement, Project, Project
 import { validateNodeDeletion, validateRouteDefinition } from '../domain/validation';
 import { adjustBlockReferences } from '../domain/trips';
 import { applyStopScenarioCopy, isEmptyStopCopy, planStopScenarioCopy, type StopCopySide, type StopScenarioCopyPlan } from '../domain/stopScenarioCopy';
+import { reconcilePatternLine } from '../domain/patternLines';
 import { DEFAULT_STOP_ROUNDING_SECONDS, normalizePlacements, normalizeStopLocation, normalizeTimepointLocations, normalizeTimepointStopCodes, normalizeTimepointStopNames, pruneRouteStopSets, reconcilePlacements, reconcileTimepointLocations, reconcileTimepointStopCodes, reconcileTimepointStopNames, validateRouteStopSet } from '../domain/stops';
 import { applyStopPlacementPlan, applyTimepointCodePlan, applyTimepointLocationPlan, applyTimepointNamePlan, planStopCopy, planStopFill, stopCopyCandidatePatternIds, type StopPlacementPlan } from '../domain/stopPlacementMatching';
 import { authoritativeTripsCsv, blockActivitiesCsv, blocksCsv, directionColumnsCsv, directionsCsv, generationSetsCsv, nodesCsv, patternPointsCsv, patternsCsv, routeCsv, runtimeBandsCsv, scheduledPointsCsv, tripsCsv } from '../persistence/csv';
@@ -963,6 +964,8 @@ export class RouteDefinitionService {
         ...(Object.keys(timepointStopCodesByPatternId).length ? { timepointStopCodesByPatternId } : {}),
         ...(Object.keys(timepointLocationsByPatternId).length ? { timepointLocationsByPatternId } : {}),
         ...(Object.keys(timepointStopNamesByPatternId).length ? { timepointStopNamesByPatternId } : {}),
+        // Decision 0101: the Stops editor does not change lines.
+        ...(stored?.linesByPatternId ? { linesByPatternId: stored.linesByPatternId } : {}),
         ...(interpolation === 'distance' ? { interpolation } : {}),
         createdAt: stored?.createdAt ?? now,
         updatedAt: now,
@@ -1940,6 +1943,7 @@ export class RouteDefinitionService {
       let codesByPatternId = set.timepointStopCodesByPatternId;
       let locationsByPatternId = set.timepointLocationsByPatternId;
       let namesByPatternId = set.timepointStopNamesByPatternId;
+      let linesByPatternId = set.linesByPatternId;
       for (const change of changes) {
         const placements = set.placementsByPatternId[change.saved.id];
         if (placements) {
@@ -1964,10 +1968,16 @@ export class RouteDefinitionService {
           const reconciled = reconcileTimepointStopNames(change.saved, change.next, names).names;
           if (JSON.stringify(reconciled) !== JSON.stringify(names)) namesByPatternId = { ...namesByPatternId, [change.saved.id]: reconciled };
         }
+        // Decision 0101: a segment keeps its line only while it is between the same two points on the same Nodes. An emptied entry is pruned below.
+        const line = set.linesByPatternId?.[change.saved.id];
+        if (line) {
+          const reconciled = reconcilePatternLine(change.saved, change.next, line);
+          if (Object.keys(reconciled).length !== Object.keys(line).length) linesByPatternId = { ...linesByPatternId, [change.saved.id]: reconciled };
+        }
       }
-      return placementsByPatternId === set.placementsByPatternId && codesByPatternId === set.timepointStopCodesByPatternId && locationsByPatternId === set.timepointLocationsByPatternId && namesByPatternId === set.timepointStopNamesByPatternId
+      return placementsByPatternId === set.placementsByPatternId && codesByPatternId === set.timepointStopCodesByPatternId && locationsByPatternId === set.timepointLocationsByPatternId && namesByPatternId === set.timepointStopNamesByPatternId && linesByPatternId === set.linesByPatternId
         ? set
-        : withUpdatedAt({ ...set, placementsByPatternId, ...(codesByPatternId ? { timepointStopCodesByPatternId: codesByPatternId } : {}), ...(locationsByPatternId ? { timepointLocationsByPatternId: locationsByPatternId } : {}), ...(namesByPatternId ? { timepointStopNamesByPatternId: namesByPatternId } : {}) }, now);
+        : withUpdatedAt({ ...set, placementsByPatternId, ...(codesByPatternId ? { timepointStopCodesByPatternId: codesByPatternId } : {}), ...(locationsByPatternId ? { timepointLocationsByPatternId: locationsByPatternId } : {}), ...(namesByPatternId ? { timepointStopNamesByPatternId: namesByPatternId } : {}), ...(linesByPatternId ? { linesByPatternId } : {}) }, now);
     });
     return { ...next, routeStopSets: pruneRouteStopSets(sets, { routes: next.routes, patterns: next.patterns }) };
   }

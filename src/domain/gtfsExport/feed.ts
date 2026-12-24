@@ -662,7 +662,7 @@ function reportRows(input: {
   rows.push({
     kind: 'note',
     text: straight
-      ? 'Map lines: straight lines through each pattern\'s located stops and timepoints, in order, with miles from the pattern (Decision 0090 item 17).'
+      ? `Map lines: ${exported.some(({ set }) => set?.linesByPatternId) ? 'each pattern\'s own line, and where it has none ' : ''}straight lines through each pattern's located stops and timepoints, in order, with miles from the pattern (Decision 0090 item 17).`
       : 'Map lines: none. shapes.txt is not written and trips.txt has no shape_id.',
   });
   rows.push({ kind: 'note', text: 'Calendar: each service runs on the Scenario\'s weekday kinds over the export range, with the holidays applied. Routes on their own counts are listed as warnings (Decision 0090 item 15).' });

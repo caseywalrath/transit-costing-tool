@@ -236,6 +236,7 @@ export function restorePointLabel(point: Pick<RestorePointSummary, 'kind' | 'nam
     case 'deleteRouteStops': return `Deleted stops of route ${names.route ?? ''}`.trim();
     case 'mergeRouteStops': return `Merged stops of route ${names.route ?? ''}`.trim();
     case 'copyStopsFromScenario': return `Copied stops from ${names.sourceScenario ?? 'another scenario'}`;
+    case 'applyAnalysisChanges': return `Update from analysis tool, scenario ${names.scenario ?? ''}`.trim();
     case 'importGtfsRoutes': return 'Import routes from GTFS feed';
     case 'deletePattern': return `Deleted pattern ${names.pattern ?? ''}`.trim();
     case 'resetPatternService': return `Removed the service of pattern ${names.pattern ?? ''}`.trim();

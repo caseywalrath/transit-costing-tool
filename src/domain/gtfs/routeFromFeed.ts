@@ -7,6 +7,7 @@ import { metadata, newId } from '../ids';
 import type {
   EntityId,
   Node,
+  PatternLine,
   PatternPoint,
   PatternStopPlacement,
   Route,
@@ -18,7 +19,8 @@ import type {
   TimepointStopCodes,
   TimepointStopNames,
 } from '../types';
-import { commonShapeId, measurePattern, stopCoordinates } from './distancesFromFeed';
+import { patternLineFrom } from '../patternLines';
+import { commonShapeId, measurePattern, orderedShape, stopCoordinates } from './distancesFromFeed';
 import { commonHeadsign, directionNames, splitDirections } from './directionsFromFeed';
 import { GtfsFeedError, type Row } from './feedTables';
 import {
@@ -186,7 +188,7 @@ export function routeFromFeed(input: RouteFromFeedInput): RouteFromFeed {
     });
     if (result.method === 'straightLine') findings.push({ code: 'straightLineMiles', routeId: feedRouteId, patternKey: draft.key });
     if (result.method === 'unmeasured') findings.push({ code: 'unmeasuredPattern', routeId: feedRouteId, patternKey: draft.key });
-    return result.cumulativeMiles;
+    return { miles: result.cumulativeMiles, shape: result.method === 'shape' ? shapes.get(shapeId!) : undefined };
   });
   // Rule C first (sub-plan I8, section 18), then the " 2", " 3" suffixes for any name that still clashes across the whole Route.
   const patternNames = uniquePatternNames(
@@ -235,7 +237,7 @@ export function routeFromFeed(input: RouteFromFeedInput): RouteFromFeed {
       id: newId(),
       nodeId: must(nodeOf.get(stopId), 'timepoint without a Node').id,
       sequence: position,
-      cumulativeMiles: measured[index][position],
+      cumulativeMiles: measured[index].miles[position],
     }));
     const pattern: RoutePattern = {
       id: newId(),
@@ -310,6 +312,8 @@ export function routeFromFeed(input: RouteFromFeedInput): RouteFromFeed {
   const timepointLocationsByPatternId: Record<EntityId, TimepointLocations> = {};
   // Decision 0092 item 9: each timepoint stores the feed's stop_name (trimmed) when it is not blank.
   const timepointStopNamesByPatternId: Record<EntityId, TimepointStopNames> = {};
+  // Decision 0101: the shape that the miles were measured on, cut at the timepoints.
+  const linesByPatternId: Record<EntityId, PatternLine> = {};
   drafts.forEach((draft, index) => {
     const pattern = patterns[index];
     const codes: TimepointStopCodes = {};
@@ -327,6 +331,9 @@ export function routeFromFeed(input: RouteFromFeedInput): RouteFromFeed {
     timepointStopCodesByPatternId[pattern.id] = codes;
     if (Object.keys(locations).length > 0) timepointLocationsByPatternId[pattern.id] = locations;
     if (Object.keys(names).length > 0) timepointStopNamesByPatternId[pattern.id] = names;
+    const { shape } = measured[index];
+    const line = shape && patternLineFrom(pattern, orderedShape(shape), (pointId) => locations[pointId]);
+    if (line) linesByPatternId[pattern.id] = line;
   });
 
   const stopSet: RouteStopSet | undefined = patterns.length === 0
@@ -341,6 +348,7 @@ export function routeFromFeed(input: RouteFromFeedInput): RouteFromFeed {
         timepointStopCodesByPatternId,
         timepointLocationsByPatternId,
         ...(Object.keys(timepointStopNamesByPatternId).length > 0 ? { timepointStopNamesByPatternId } : {}),
+        ...(Object.keys(linesByPatternId).length > 0 ? { linesByPatternId } : {}),
         interpolation: 'distance',
         ...metadata(now),
       };

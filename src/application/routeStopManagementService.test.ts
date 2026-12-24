@@ -3,7 +3,7 @@ import { ProjectBackupService } from '../persistence/backupRepository';
 import { InMemoryRouteDefinitionRepository } from '../persistence/inMemoryRepository';
 import { RouteDefinitionService, RouteStopValidationError, routeStopCommandMessage, STOPS_CHANGED_ELSEWHERE } from './routeDefinitionService';
 import { newId } from '../domain/ids';
-import type { PatternStopPlacement, RoutePattern, RouteStop, RouteStopSet } from '../domain/types';
+import type { PatternLine, PatternStopPlacement, RoutePattern, RouteStop, RouteStopSet } from '../domain/types';
 import { addRouteNodes, savePattern } from '../testSupport/routeFixtures';
 
 const START = '2026-09-10T12:00:00.000Z';
@@ -153,5 +153,37 @@ describe('route stop management service (Decision 0087, RS2)', () => {
     await expect(h.service.splitRouteStop({ routeId: h.routeId, stopId: 'elm', directionId: h.inbound.id, newStop: { name: 'Elm NB', stopCode: '1001' }, baseUpdatedAt: coded.updatedAt }))
       .rejects.toBeInstanceOf(RouteStopValidationError);
     expect(JSON.stringify(await h.repository.getScenarioRecords(h.scenarioId))).toBe(before);
+  });
+});
+
+describe('pattern lines when stops and patterns are edited (Decision 0101)', () => {
+  /** `withSharedStop`, with a line on both segments of Trunk. */
+  async function withLines(h: Harness) {
+    const set = await withSharedStop(h);
+    const [first, second, third] = pointIds(h.trunk);
+    const line: PatternLine = { [first]: { toPatternPointId: second, line: [[-105, 39.7], [-104.99, 39.7]] }, [second]: { toPatternPointId: third, line: [[-104.99, 39.7], [-104.99, 39.75]] } };
+    await h.repository.updateScenarioRecords(h.scenarioId, (records) => ({ ...records, routeStopSets: [{ ...set, linesByPatternId: { [h.trunk.id]: line } }] }));
+    return { line, first, second, third };
+  }
+
+  it('saving stops keeps the lines, also when the last stop is removed', async () => {
+    const h = await stopRoute();
+    const { line, first } = await withLines(h);
+    expect((await savePlacements(h, h.trunk.id, [placement('elm', first)]))!.linesByPatternId).toEqual({ [h.trunk.id]: line });
+    const left = await h.service.deleteRouteStops({ routeId: h.routeId, stopIds: ['elm', 'oak'], baseUpdatedAt: (await storedSet(h))!.updatedAt });
+    expect(left).toMatchObject({ stops: [], linesByPatternId: { [h.trunk.id]: line } });
+  });
+
+  it('a pattern edit keeps the line of a segment it leaves alone and drops the others', async () => {
+    const h = await stopRoute();
+    const { line, first, third } = await withLines(h);
+    const change = async (points: RoutePattern['points']) => {
+      const preview = await h.service.previewPatternChange(h.routeId, h.trunk.id, { ...h.trunk, points: points.map((point, sequence) => ({ ...point, sequence })) });
+      await h.service.commitPatternChange(preview.previewToken);
+      return storedSet(h);
+    };
+    const sorted = [...h.trunk.points].sort((left, right) => left.sequence - right.sequence);
+    expect((await change(sorted.map((point) => (point.id === third ? { ...point, cumulativeMiles: 5 } : point))))!.linesByPatternId).toEqual({ [h.trunk.id]: line });
+    expect((await change(sorted.filter((point) => point.id !== third)))!.linesByPatternId).toEqual({ [h.trunk.id]: { [first]: line[first] } });
   });
 });

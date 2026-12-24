@@ -73,9 +73,16 @@ export type TimepointStopNames = Record<EntityId, string>;
 export interface StopLocation { latitude?: number; longitude?: number; speedLimitMph?: number; }
 /** Decision 0085. Pattern point ID → its location. */
 export type TimepointLocations = Record<EntityId, StopLocation>;
+/** Decision 0101. Longitude, then latitude. */
+export type LineCoordinate = [number, number];
+/**
+ * Decision 0101. The line a pattern follows on the map: for the pattern point that a segment starts at, the point that it ends at and the line
+ * between the two. A segment without an entry is a straight line through its stops. Never stored empty.
+ */
+export type PatternLine = Record<EntityId, { toPatternPointId: EntityId; line: LineCoordinate[] }>;
 /** Decision 0086. Absent means 'equal'. */
 export type StopInterpolation = 'equal' | 'distance';
-/** Decision 0079. At most one per Route. Not stored when it has no stops, no timepoint stop IDs, no timepoint locations, and no timepoint stop names. */
+/** Decision 0079. At most one per Route. Not stored when it has no stops, no timepoint stop IDs, no timepoint locations, no timepoint stop names, and no lines. */
 export interface RouteStopSet extends EntityMetadata {
   id: EntityId; scenarioId: EntityId; routeId: EntityId;
   roundingSeconds: StopTimeRoundingSeconds;
@@ -88,6 +95,8 @@ export interface RouteStopSet extends EntityMetadata {
   timepointLocationsByPatternId?: Record<EntityId, TimepointLocations>;
   /** Decision 0092. Pattern ID → its timepoints' stop names. A pattern with none has no entry. Absent in sets written before Decision 0092. */
   timepointStopNamesByPatternId?: Record<EntityId, TimepointStopNames>;
+  /** Decision 0101. Pattern ID → its line. A pattern with none has no entry. Absent in sets written before Decision 0101. */
+  linesByPatternId?: Record<EntityId, PatternLine>;
   /** Decision 0086. Absent means 'equal'. Stored only when 'distance'. */
   interpolation?: StopInterpolation;
 }
@@ -230,7 +239,7 @@ export type RestorePointKind =
   | 'deleteProject' | 'deleteScenario' | 'deleteRoute' | 'deletePattern' | 'resetPatternService' | 'rebalancePattern' | 'deleteNodes'
   | 'deleteRuntimeProfile' | 'deleteTrips' | 'copyTripsFromDay' | 'deleteTripProfile' | 'unassignTrips' | 'moveTripsToBlock'
   | 'deleteBlockingScenario' | 'deleteBlocks' | 'copyBlocksFromDay' | 'rebuildAutoBlocks' | 'autoBlockUnassigned' | 'replaceBoundaryActivities'
-  | 'removeBlockActivity' | 'deleteDeadheads' | 'clearPlan' | 'copyPlanFromDay' | 'copyPlansFromScenario' | 'regenerateTrips' | 'changeTripStartTime' | 'changeTripPattern' | 'shiftTrips' | 'splitRouteStops' | 'deleteRouteStops' | 'mergeRouteStops' | 'copyStopsFromScenario' | 'importGtfsRoutes' | 'restore';
+  | 'removeBlockActivity' | 'deleteDeadheads' | 'clearPlan' | 'copyPlanFromDay' | 'copyPlansFromScenario' | 'regenerateTrips' | 'changeTripStartTime' | 'changeTripPattern' | 'shiftTrips' | 'splitRouteStops' | 'deleteRouteStops' | 'mergeRouteStops' | 'copyStopsFromScenario' | 'applyAnalysisChanges' | 'importGtfsRoutes' | 'restore';
 /** Decision 0081. One collection of `ScenarioRecords`. `scenario` and `costingAssumptions` are single records, read as lists of 0 or 1. */
 export type RecordCollection = 'scenario' | 'serviceDays' | 'routes' | 'nodes' | 'patterns' | 'directions' | 'runtimeProfiles' | 'runtimeAssignments'
   | 'tripProfiles' | 'blockingScenarios' | 'costingAssumptions' | 'generationSets' | 'trips' | 'blocks' | 'plannedFrequencies' | 'routeStopSets';
