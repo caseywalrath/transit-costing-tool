@@ -186,6 +186,16 @@ describe('blocking domain contracts', () => {
     expect(summary.validBlockCount).toBe(1); expect(summary.incompleteBlockCount).toBe(1); expect(summary.revenueHours).toBeCloseTo(600 / 3600); expect(summary.complete).toBe(false);
   });
 
+  it('indexes the Trips once for all blocks, so that a whole agency can be summarized', () => {
+    const trips = [trip('t1', 600, 1200), trip('t2', 1300, 1900), trip('t3', 2000, 2600)];
+    let indexed = 0;
+    trips.map = function map<T>(this: Trip[], ...args: Parameters<typeof Array.prototype.map>) { indexed += 1; return Array.prototype.map.apply(this, args) as T[]; };
+    const blocks = trips.map((item) => block(`b-${item.id}`, [{ id: `r-${item.id}`, type: 'revenueTrip', sequence: 0, tripId: item.id }]));
+    indexed = 0;
+    expect(summarizeBlockingScenario(scenario, blocks, { trips, patterns: [pattern] }).blockSummaries).toHaveLength(3);
+    expect(indexed).toBe(1);
+  });
+
   it('reports peak pullout as the largest overlap of pull-out to pull-in spans, ending before starting at a shared time', () => {
     const span = (id: string, tripId: string, start: number, end: number) => block(id, [{ id: id + 'po', type: 'pullOut', sequence: 0, startTime: start, endTime: start + 60, toNodeId: 'A', miles: 1 }, { id: id + 'r', type: 'revenueTrip', sequence: 1, tripId }, { id: id + 'pi', type: 'pullIn', sequence: 2, startTime: end - 60, endTime: end, fromNodeId: 'A', miles: 1 }]);
     const trips = [trip('a', 600, 900), trip('b', 700, 900), trip('c', 1000, 1100)];

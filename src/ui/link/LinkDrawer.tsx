@@ -1,13 +1,14 @@
 import { useEffect, useId, useRef } from 'react';
 import type { LinkPlace } from '../../application/link/linkAddress';
 import type { LinkSide, SideName } from '../../application/link/linkRecord';
-import { basisOf, linkRows, notFullyBlocked, type LinkCell, type LinkRow, type LinkSideRows, type SideProblem } from '../../application/link/linkRows';
+import { basisOf, linkRows, notFullyBlocked, type ChangeKind, type LinkCell, type LinkRow, type LinkSideRows, type SideProblem } from '../../application/link/linkRows';
 import type { LinkedPair } from '../../application/link/linkService';
 
 const SIDES: Record<SideName, string> = { existing: 'Existing', proposed: 'Proposed' };
 const CELLS: Record<Extract<LinkCell, string>, string> = {
-  same: '✓', none: '–', new: 'New', changed: 'Changed', removed: 'Removed', locations: 'No stop locations', direction: 'No direction', times: 'Trips without times',
+  same: '✓', none: '–', new: 'New', changed: 'Changed', removed: 'Removed', notThere: 'Not in costing tool', locations: 'No stop locations', direction: 'No direction', times: 'Trips without times',
 };
+const CHANGES: Record<ChangeKind, string> = { line: 'Line changed', moved: 'Stops moved', renamed: 'Stops renamed', added: 'Stops added', gone: 'Stops removed' };
 const PROBLEMS: Record<SideProblem, string> = { removed: 'Removed', locations: 'No stop locations', rate: 'No rate', layover: 'No layover share', invalid: 'Costing not valid' };
 const PROBLEM_TAB = { removed: undefined, locations: 'route', rate: 'costing', layover: 'costing', invalid: 'costing' } as const;
 
@@ -20,12 +21,14 @@ const pairText = ({ link }: LinkedPair) => link.analysis?.name ?? [link.existing
  * What the Transit Analysis Tool has of the open Trip profile (Decision 0100 item 9). It has the same rows and words there. A warning opens
  * the screen where it is dealt with.
  */
-export function LinkDrawer({ pairs, pairId, onPair, onPlace, onOpen, onClose }: {
+export function LinkDrawer({ pairs, pairId, onPair, onPlace, onUpdate, onOpen, onClose }: {
   /** Those that the open Trip profile is in, at least one. */
   pairs: LinkedPair[];
   pairId: string | undefined;
   onPair: (id: string) => void;
   onPlace: (place: LinkPlace) => void;
+  /** Goes through what was sent (Decision 0102). Undefined in a tab that may not write. */
+  onUpdate: ((pair: LinkedPair) => void) | undefined;
   onOpen: (pair: LinkedPair) => void;
   onClose: () => void;
 }) {
@@ -39,8 +42,8 @@ export function LinkDrawer({ pairs, pairId, onPair, onPlace, onOpen, onClose }: 
   useEffect(() => { closeButton.current?.focus(); }, []);
 
   const pair = pairs.find((item) => item.id === pairId) ?? pairs[0];
-  const { link, published } = pair;
-  const sides = published ? linkRows(link, published) : [];
+  const { link, published, sent } = pair;
+  const sides = published ? linkRows(link, published, sent) : [];
   const unblocked = published && notFullyBlocked(link, published);
   const place = (tab: LinkPlace['tab'], name: SideName, routeId?: string) => () => {
     const side = link[name];
@@ -69,7 +72,10 @@ export function LinkDrawer({ pairs, pairId, onPair, onPlace, onOpen, onClose }: 
         {sides.map((side) => <SideBody key={side.name} side={side} headed={sides.length > 1} onLocations={(routeId) => place('route', side.name, routeId)()} />)}
       </table>}
     </div>
-    <footer><button type="button" className="primary" onClick={() => onOpen(pair)}>Open in analysis tool</button></footer>
+    <footer>
+      <button type="button" className={sent ? undefined : 'primary'} onClick={() => onOpen(pair)}>Open in analysis tool</button>
+      {sent && <button type="button" className="primary" disabled={!onUpdate} onClick={() => onUpdate?.(pair)}>Update</button>}
+    </footer>
   </aside>;
 }
 
@@ -86,7 +92,8 @@ function SideBody({ side, headed, onLocations }: { side: LinkSideRows; headed: b
 function Row({ row, onLocations }: { row: LinkRow; onLocations: (routeId: string) => void }) {
   return <tr>
     <th scope="row">{[row.number, row.name].filter(Boolean).join(' ')}</th>
-    <td>{row.line === 'locations' ? <button type="button" className="link-warning" onClick={() => onLocations(row.routeId)}>{CELLS.locations}</button> : <Cell cell={row.line} />}</td>
+    <td>{row.changes.map((kind) => <span key={kind} className="link-waits link-change">{CHANGES[kind]}</span>)}
+      {row.changes.length > 0 && row.line === 'same' ? null : row.line === 'locations' ? <button type="button" className="link-warning" onClick={() => onLocations(row.routeId)}>{CELLS.locations}</button> : <Cell cell={row.line} />}</td>
     <td><Cell cell={row.trips} /></td>
     <td><Cell cell={row.cost} /></td>
   </tr>;

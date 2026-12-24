@@ -409,9 +409,11 @@ export function TripsWorkspace({ service, tripService, plannedFrequencyService, 
   const dayLine = dayTotals.tripCount === 0 || !selectedDay ? undefined
     : `${(records.tripProfiles ?? []).find((profile) => profile.id === tripProfileId)?.name ?? 'Trips'} · ${selectedDay.name}, both directions: ${dayTotals.tripCount} ${dayTotals.tripCount === 1 ? 'trip' : 'trips'} · running ${hoursText(dayTotals.runningSeconds)}${dayTotals.layoverSeconds === undefined ? '' : ` · layover ${hoursText(dayTotals.layoverSeconds)} · deadhead between trips ${hoursText(dayTotals.deadheadSeconds ?? 0)}`}`;
 
+  // A map, because a day of a whole agency has thousands of Trips on blocks, each looked up among all of the Scenario's on every render.
+  const scenarioTripById = useMemo(() => new Map(records.trips.map((trip) => [trip.id, trip] as const)), [records.trips]);
   function tripBlockOption(block: BlockingBlock): TripBlockOption {
     const revenueTripIds = block.activities.filter((activity) => activity.type === 'revenueTrip').map((activity) => activity.tripId);
-    const blockTrips = revenueTripIds.map((id) => records.trips.find((trip) => trip.id === id));
+    const blockTrips = revenueTripIds.map((id) => scenarioTripById.get(id));
     if (blockTrips.some((trip) => !trip)) return { id: block.id, label: block.label, disabled: true, reason: 'This block references a trip that is no longer available.' };
     if (blockTrips.some((trip) => trip!.tripProfileId !== tripProfileId || trip!.serviceDayId !== serviceDayId)) return { id: block.id, label: block.label, disabled: true, reason: 'This block contains a trip outside the selected trip profile or service day.' };
     if (blockTrips.some((trip) => trip!.routeId !== aggregate.route.id)) return { id: block.id, label: block.label, disabled: true, reason: 'Cross-Route assignment is not available in this workspace.' };
@@ -742,8 +744,12 @@ export function TripsWorkspace({ service, tripService, plannedFrequencyService, 
   async function exportStopScheduleCsv(options: StopScheduleExportOptions): Promise<boolean> {
     try {
       const safeName = `${aggregate.route.name || 'route'}-${selectedDay?.name || 'service-day'}-${selectedTripProfile?.name || 'trip-profile'}`.replaceAll(/[^a-z0-9]+/gi, '-').replaceAll(/^-|-$/g, '') || 'trips';
-      const set = await service.getRouteStopSet(aggregate.route.id);
-      const schedule = buildStopSchedule({ directions: orderDirections(aggregate.directions ?? []), patterns: aggregate.patterns, nodes: aggregate.nodes, set, trips: routeDayTrips, runtimeProfiles: routeRuntime?.profiles ?? [], runtimeAssignments: routeRuntime?.assignments ?? [], plan: planResult?.plan, ...options });
+      // Read here, because the plan and the runtimes on screen may still be loading right after the Route opens.
+      const [set, plan, runtimeProfiles, runtimeAssignments] = await Promise.all([
+        service.getRouteStopSet(aggregate.route.id), plannedFrequencyService.getPlan(aggregate.route.id, serviceDayId),
+        service.listRuntimeProfiles(aggregate.route.id), service.listRuntimeAssignments(records.scenario.id, serviceDayId),
+      ]);
+      const schedule = buildStopSchedule({ directions: orderDirections(aggregate.directions ?? []), patterns: aggregate.patterns, nodes: aggregate.nodes, set, trips: routeDayTrips, runtimeProfiles, runtimeAssignments, plan, ...options });
       download(`${safeName}-stop-schedule.csv`, stopScheduleCsv(schedule, options.columnMode), 'text/csv;charset=utf-8');
       return schedule.some((direction) => direction.orderConflict);
     } catch (error) { onError(error, 'Unable to export the stop schedule.'); return false; }

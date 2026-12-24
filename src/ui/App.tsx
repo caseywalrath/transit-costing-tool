@@ -33,7 +33,10 @@ import { RouteWorkspace } from './route/RouteWorkspace';
 import { GtfsImportDialog, type GtfsImportCommands, type GtfsImportOutcome, type ImportLevel } from './gtfs/GtfsImportDialog';
 import { importedNoticeText } from './gtfs/gtfsImportReviewModel';
 import { useAnalysisHandoff } from './gtfs/useAnalysisHandoff';
-import type { AnalysisHandoff, AnalysisHandoffs } from '../application/gtfs/analysisHandoff';
+import { handedProjectOf, type AnalysisHandoff, type AnalysisHandoffs } from '../application/gtfs/analysisHandoff';
+import type { AnalysisChangesCommands } from '../application/link/analysisChangesService';
+import { AnalysisChangesDialog } from './link/AnalysisChangesDialog';
+import { useAnalysisChanges } from './link/useAnalysisChanges';
 import { LinkDrawer } from './link/LinkDrawer';
 import { openInAnalysis } from './link/openAnalysis';
 import { useAnalysisLinks } from './link/useAnalysisLinks';
@@ -48,7 +51,7 @@ import { headerStatus, routeOptionLabel } from './shell/headerStatus';
 import { ContextField } from './shared/ContextField';
 import { SegmentedControl } from './shared/SegmentedControl';import { TripsOrSideBySide, useSideBySideWidth, type SideBySideControl } from './trips/SideBySideTrips';
 
-export type Props = { service: RouteDefinitionApplication; tripService: TripGenerationApplication; blockingService: BlockingCommands & BlockingQueries; costingService: CostingCommands & CostingQueries; /** The comparison service (Decision 0091). Without it the Compare tab is off. */ compareService?: CompareApplication; plannedFrequencyService: PlannedFrequencyService; /** The GTFS import service (Decision 0089). Without it the three "from GTFS feed" menu entries are off. */ gtfsImportService?: GtfsImportCommands; /** Routes sent by the Transit Analysis Tool (Decision 0098). Without it an address with a handoff opens the application alone. */ analysisHandoffs?: AnalysisHandoffs; /** The pairs shared with the Transit Analysis Tool (Decision 0100). Without it nothing opens there. */ analysisLinks?: LinkCommands; /** The GTFS export service (Decision 0090). Without it the two "Export as GTFS feed" menu entries are off. */ gtfsExportService?: GtfsExportCommands; session?: SessionStatusQueries; restorePoints?: import('../application/restorePointService').RestorePointCommands & import('../application/restorePointService').RestorePointQueries };
+export type Props = { service: RouteDefinitionApplication; tripService: TripGenerationApplication; blockingService: BlockingCommands & BlockingQueries; costingService: CostingCommands & CostingQueries; /** The comparison service (Decision 0091). Without it the Compare tab is off. */ compareService?: CompareApplication; plannedFrequencyService: PlannedFrequencyService; /** The GTFS import service (Decision 0089). Without it the three "from GTFS feed" menu entries are off. */ gtfsImportService?: GtfsImportCommands; /** Routes sent by the Transit Analysis Tool (Decision 0098). Without it an address with a handoff opens the application alone. */ analysisHandoffs?: AnalysisHandoffs; /** The pairs shared with the Transit Analysis Tool (Decision 0100). Without it nothing opens there. */ analysisLinks?: LinkCommands; /** What was changed there and sent (Decision 0102). */ analysisChanges?: AnalysisChangesCommands; /** The GTFS export service (Decision 0090). Without it the two "Export as GTFS feed" menu entries are off. */ gtfsExportService?: GtfsExportCommands; session?: SessionStatusQueries; restorePoints?: import('../application/restorePointService').RestorePointCommands & import('../application/restorePointService').RestorePointQueries };
 /** `undoId` (Decision 0081): the restore point the notice's Undo button restores. `detail` is one more line under the text; `action` is one more button, after Undo. */
 export type Notice = { kind: 'error' | 'success' | 'info'; text: string; undoId?: string; detail?: string; action?: { label: string; onSelect: () => void } } | undefined;
 export type ActiveTab = 'route' | 'trips' | 'blocking' | 'costing' | 'compare';
@@ -68,7 +71,7 @@ export function saveSelectionPreference(preference: SelectionPreference) {
 
 export function formatBackupTime(iso: string) { return new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }); }
 
-export function App({ service, tripService, blockingService, costingService, compareService, plannedFrequencyService, gtfsImportService, analysisHandoffs, analysisLinks, gtfsExportService, session, restorePoints }: Props) {
+export function App({ service, tripService, blockingService, costingService, compareService, plannedFrequencyService, gtfsImportService, analysisHandoffs, analysisLinks, analysisChanges, gtfsExportService, session, restorePoints }: Props) {
   const [projects, setProjects] = useState<Project[]>([]);
   const [projectId, setProjectId] = useState('');
   const [scenarioId, setScenarioId] = useState('');
@@ -363,8 +366,15 @@ export function App({ service, tripService, blockingService, costingService, com
         const fromFeed = newScenarioId ? (await blockingService.listBlockingScenarios(newScenarioId)).find((item) => item.name === 'From feed') : undefined;
         if (newScenarioId && fromFeed) rememberTripBlockingScenario(newScenarioId, fromFeed.tripProfileId, fromFeed.id);
       }
-      if (outcome.level === 'A') await reload(outcome.projectId);
-      else if (outcome.level === 'B') await reload(outcome.projectId, outcome.scenarioId);
+      if (outcome.level === 'A') {
+        // Decision 0102 item 6. Before the Project opens, so that its flag is there with it. Without a link it is a Project like any other.
+        if (analysisHandoff?.link && analysisLinks && outcome.projectId) {
+          const imported = (await service.loadWorkspace(outcome.projectId)).records;
+          const handed = imported && handedProjectOf(analysisHandoff, imported);
+          if (handed) await analysisLinks.link(handed).catch((error: unknown) => { console.error('The link with the Transit Analysis Tool could not be made.', error); });
+        }
+        await reload(outcome.projectId);
+      } else if (outcome.level === 'B') await reload(outcome.projectId, outcome.scenarioId);
       else await reload(projectId, outcome.scenarioId ?? scenarioId, outcome.firstRouteId);
       setActiveTab('route');
       setRuntimeVersion((current) => current + 1);
@@ -483,6 +493,24 @@ export function App({ service, tripService, blockingService, costingService, com
   const { pairs: linkedPairs, readPairs } = useAnalysisLinks({ links: analysisLinks, scenarioId, tripProfileId: workspaceTripProfileId, canWrite: sessionStatus.mode === 'active', saveStatus });
   const [linkDrawerOpen, setLinkDrawerOpen] = useState(false);
   const [linkedPairId, setLinkedPairId] = useState<string>();
+  // Decision 0102: what was changed there and sent. The notice with Undo comes from the restore point.
+  const analysisReview = useAnalysisChanges({
+    changes: analysisChanges, canWrite: sessionStatus.mode === 'active',
+    onReady: requestRouteNavigation,
+    onNone: () => setNotice({ kind: 'info', text: 'No changes from the Transit Analysis Tool are waiting for a scenario in this browser.' }),
+    onTaken: async (taken) => {
+      try {
+        await reload(taken.projectId, taken.scenarioId, taken.routeId ?? (taken.scenarioId === scenarioId ? routeId : undefined), taken.tripProfileId);
+        // As after an import: the Route tab has the lines and stops.
+        setActiveTab('route');
+        setRuntimeVersion((current) => current + 1);
+        setRestoreVersion((current) => current + 1);
+        readPairs();
+      } catch (error) { showError(error, 'The changes are saved, but the scenario could not be opened. Reload this page.'); }
+    },
+    onError: (error) => showError(error, 'Unable to read the changes from the Transit Analysis Tool. Try again.'),
+  });
+  const changesWait = linkedPairs.some((pair) => pair.sent);
   /** `publish` gives the link's id. The new tab opens before it runs, so this has to be called at a click. */
   function openAnalysis(publish: (links: LinkCommands) => Promise<string>) {
     if (!analysisLinks) return;
@@ -684,7 +712,7 @@ export function App({ service, tripService, blockingService, costingService, com
   return <main className={sideBySideIds ? 'app-shell app-shell--full-width' : 'app-shell'}>
     <AppHeader tabs={tabs} activeTab={activeTab} onTab={(id) => requestRouteNavigation(() => setActiveTab(id as ActiveTab))} status={headerStatus({ readOnly: sessionStatus.mode === 'readOnly', saveState: saveStatus.state, lastBackupExportedAt: protection.lastBackupExportedAt, now: Date.now() })} scopeFields={scopeFields} scopeSlotRef={setScopeSlot} contextCrumbs={contextCrumbs} crumbSlotRef={setCrumbSlot}
       projectSwitcher={<Switcher kind="Project" name={selectedProject?.name ?? ''} groups={projectActions} />}
-      linkFlag={linkedPairs.length > 0 && <button type="button" className="icon-button link-flag" aria-label="Analysis link" title="Analysis link" aria-expanded={linkDrawerOpen} onClick={() => setLinkDrawerOpen(!linkDrawerOpen)}><LinkIcon /></button>}
+      linkFlag={linkedPairs.length > 0 && <button type="button" className={`icon-button link-flag${changesWait ? ' link-flag--waits' : ''}`} aria-label={changesWait ? 'Analysis link, changes waiting' : 'Analysis link'} title="Analysis link" aria-expanded={linkDrawerOpen} onClick={() => setLinkDrawerOpen(!linkDrawerOpen)}><LinkIcon /></button>}
       // The Compare tab picks its own sides (Decision 0091 item 1), so the header's Scenario level is left out there.
       scenarioSwitcher={activeTab === 'compare' ? undefined : <Switcher kind="Scenario" name={records?.scenario.name ?? ''} groups={scenarioActions} disabled={!projectId} identity={scenarios.length > 1} />} />
     <input ref={importRef} className="visually-hidden" tabIndex={-1} type="file" accept="application/json,.json" aria-label="Restore project JSON file" onChange={importJson} />
@@ -723,7 +751,10 @@ export function App({ service, tripService, blockingService, costingService, com
       onExported={finishGtfsExport}
       onOpenRoute={openRouteFromExport} />}
     {linkDrawerOpen && linkedPairs.length > 0 && <LinkDrawer pairs={linkedPairs} pairId={linkedPairId} onPair={setLinkedPairId} onPlace={openPlace} onClose={() => setLinkDrawerOpen(false)}
+      onUpdate={analysisChanges && sessionStatus.mode === 'active' ? (pair) => { void analysisReview.open(pair.id); } : undefined}
       onOpen={(pair) => requestRouteNavigation(() => openAnalysis(async (links) => { await links.refresh(scenarioId); return pair.id; }))} />}
+    {analysisReview.review && <AnalysisChangesDialog key={`${analysisReview.review.changesId}:${analysisReview.review.scenario.id}`} review={analysisReview.review} onClose={analysisReview.close}
+      onApply={(chosen) => analysisReview.apply(chosen).then(() => undefined, (error: unknown) => userFacingError(error, 'Unable to save the changes. Your data was not changed.'))} />}
     {confirm && <ConfirmDialog dialog={confirm} onClose={() => setConfirm(undefined)} />}
   </main>;
 }

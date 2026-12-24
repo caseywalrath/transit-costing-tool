@@ -1,4 +1,4 @@
-import { costingLinkOf, LINK_DATABASE, LINK_STORES, LINKS, PUBLISHED, publishedLinkOf, type CostingLink, type PublishedLink } from '../application/link/linkRecord';
+import { CHANGES, costingLinkOf, LINK_DATABASE, LINK_STORES, linkChangesOf, LINKS, PUBLISHED, publishedLinkOf, type AppliedRoute, type CostingLink, type LinkChanges, type PublishedLink, type SideName } from '../application/link/linkRecord';
 import type { LinkStore } from '../application/link/linkService';
 
 /**
@@ -39,6 +39,34 @@ export class IndexedDbLinkStore implements LinkStore {
       return [] as const;
     });
     if (isWritten) this.channel?.postMessage(id);
+  }
+
+  async changes(id: string): Promise<LinkChanges | undefined> {
+    const [record] = await this.run([CHANGES], 'readonly', (transaction) => [transaction.objectStore(CHANGES).get(id)] as const);
+    return linkChangesOf(record);
+  }
+
+  async finish(id: string, changesId: string, sides: readonly SideName[], applied: readonly AppliedRoute[]): Promise<void> {
+    await this.run([LINKS, CHANGES], 'readwrite', (transaction) => {
+      const [links, changes] = [transaction.objectStore(LINKS), transaction.objectStore(CHANGES)];
+      const reading = changes.get(id);
+      reading.onsuccess = () => {
+        const sent = linkChangesOf(reading.result);
+        // Something was sent again since: that is still to be gone through.
+        if (sent?.id !== changesId) return;
+        const left = { ...sent, ...Object.fromEntries(sides.map((name) => [name, null])) } as LinkChanges;
+        if (left.existing || left.proposed) changes.put(left, id); else changes.delete(id);
+      };
+      const linking = links.get(id);
+      linking.onsuccess = () => {
+        const link = costingLinkOf(linking.result);
+        if (!link || !applied.length) return;
+        const others = (link.applied ?? []).filter(({ from }) => !applied.some((one) => one.from === from));
+        links.put({ ...link, applied: [...others, ...applied] }, id);
+      };
+      return [] as const;
+    });
+    this.channel?.postMessage(id);
   }
 
   subscribe(listener: () => void): () => void {

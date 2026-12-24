@@ -5,6 +5,9 @@ import type { EntityId } from '../../domain/types';
 /** The Transit Analysis Tool, at the pair of a link. */
 export const analysisAddress = (linkId: string): string => `/transit-analysis-tool/v3/#costing=${encodeURIComponent(linkId)}`;
 
+/** `#changes=…`: the link that something was sent for (Decision 0102). Undefined for any other address. */
+export const changesLinkOf = (hash: string): string | undefined => new URLSearchParams(hash.replace(/^#/, '')).get('changes') || undefined;
+
 /** A place in this application that the other one's drawer opens, such as the Stops of a Route without locations. */
 export interface LinkPlace { tab: PlaceTab; projectId: EntityId; scenarioId: EntityId; tripProfileId: EntityId; routeId?: EntityId }
 const PLACE_TABS = ['route', 'blocking', 'costing'] as const;

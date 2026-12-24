@@ -20,3 +20,15 @@
 button.link-warning { text-decoration: underline; cursor: pointer; }
 .link-waits { color: var(--color-accent-strong); font-weight: var(--font-weight-semibold); }
 .link-same { color: var(--color-text-subtle); }
+.link-change, .analysis-changes__name { display: block; }
+/* Something was sent from there and waits (Decision 0102). */
+.link-flag--waits { position: relative; }
+.link-flag--waits::after { content: ''; position: absolute; top: var(--space-1); right: var(--space-1); width: 6px; height: 6px; border-radius: 50%; background: var(--color-warn-border); }
+/* The review of what was sent: one group of rows per Route, without column headings. */
+.analysis-changes table { width: 100%; }
+.analysis-changes .preview-times { max-height: 60vh; }
+.analysis-changes th, .analysis-changes td { position: static; padding: var(--space-1) var(--space-3); text-align: left; vertical-align: top; white-space: normal; overflow-wrap: anywhere; }
+.analysis-changes td:first-child { width: 42%; }
+.analysis-changes__check { display: flex; align-items: center; gap: var(--space-2); }
+.analysis-changes__check input { min-height: 0; height: 13px; margin: 0; }
+.analysis-changes__kept td { color: var(--color-text-muted); }

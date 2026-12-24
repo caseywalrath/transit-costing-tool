@@ -2,7 +2,10 @@
 // browser's storage. They meet in one small database, `mat3:link`, and neither reads or writes the other's own data.
 //
 // The other application keeps the same shapes in `v3/src/project/costingRecord.ts` of caseywalrath/transit-analysis-tool. Change both at once, with a
-// new `version`. `tests/fixtures/costing-link/pair.json` is the same file in both repositories, and a test on each side reads or writes it.
+// new `version`. `tests/fixtures/costing-link/pair.json` and `changes.json` are the same files in both repositories, and a test on each side
+// reads or writes them.
+
+import type { SentRoute } from '../../domain/analysisChanges';
 
 export const LINK_VERSION = 1;
 
@@ -42,7 +45,40 @@ export interface CostingLink {
   existing: LinkSide | null;
   proposed: LinkSide | null;
   taken: TakenLink | null;
+  /** What this application has taken of what was sent (Decision 0102). The other one clears it once it has seen to that. */
+  applied?: AppliedRoute[];
 }
+export interface AppliedRoute {
+  /** The Route's id here. */
+  route: string;
+  /** Its id in the other application, and what it was like when it was sent. */
+  from: string;
+  mark: string;
+  /** The record here that each stop which was new has become, by its id there. */
+  stops: Record<string, string>;
+  /** Of a changed Route: its `line` fingerprint with the changes in it. While it is published with another one, as after Undo, it does not count as taken. */
+  line?: string;
+}
+
+/**
+ * What was changed or drawn in the other application and sent, by link id (Decision 0102). It replaces what was sent before. This
+ * application deletes a side once the planner has gone through it.
+ */
+export interface LinkChanges {
+  version: typeof LINK_VERSION;
+  /** Of this time that something was sent. */
+  id: string;
+  existing: SentSide | null;
+  proposed: SentSide | null;
+}
+export interface SentSide {
+  /** Changed copies of Routes from here. */
+  routes: SentRoute[];
+  /** Those that are not here. Each `id` is a `route_id` in `feed`, a zipped GTFS file. */
+  drawn: SentName[];
+  feed: ArrayBuffer | null;
+}
+export type SentName = Omit<SentRoute, 'patterns'>;
 
 /** What the other application last brought in, by Route id. */
 export interface TakenLink {
@@ -148,7 +184,15 @@ export function costingLinkOf(record: unknown): CostingLink | undefined {
   if (!isRecord(record) || record.version !== LINK_VERSION || !isNamed(record.costing) || !isSide(record.existing) || !isSide(record.proposed)) return undefined;
   if (record.analysis !== null && !isNamed(record.analysis)) return undefined;
   if (record.taken !== null && !isRecord(record.taken)) return undefined;
+  if (record.applied !== undefined && !Array.isArray(record.applied)) return undefined;
   return record as unknown as CostingLink;
+}
+
+/** What was sent, or undefined for anything that is not a version 1 record. */
+export function linkChangesOf(record: unknown): LinkChanges | undefined {
+  if (!isRecord(record) || record.version !== LINK_VERSION || typeof record.id !== 'string') return undefined;
+  const holds = (side: unknown) => side === null || (isRecord(side) && Array.isArray(side.routes) && Array.isArray(side.drawn) && (side.feed === null || side.feed instanceof ArrayBuffer));
+  return holds(record.existing) && holds(record.proposed) ? record as unknown as LinkChanges : undefined;
 }
 
 /** A stored publication, or undefined for anything that is not a version 1 record. */

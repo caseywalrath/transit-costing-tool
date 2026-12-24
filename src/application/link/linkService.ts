@@ -9,7 +9,7 @@ import type { ScenarioRecords } from '../../domain/project';
 import { rowStamp } from '../../domain/restorePoints';
 import type { EntityId, Project, Scenario, ServiceDayDefinition, Trip, TripProfile } from '../../domain/types';
 import { sideFigures, type SideFigures } from './linkFigures';
-import { LINK_BASES, LINK_DAYS, LINK_VERSION, SIDE_NAMES, type CostingLink, type FigureGap, type LinkBasis, type LinkCost, type LinkDay, type LinkSide, type PublishedLink, type PublishedSide, type SideName } from './linkRecord';
+import { LINK_BASES, LINK_DAYS, LINK_VERSION, SIDE_NAMES, type AppliedRoute, type CostingLink, type FigureGap, type LinkBasis, type LinkChanges, type LinkCost, type LinkDay, type LinkSide, type Named, type PublishedLink, type PublishedSide, type SideName } from './linkRecord';
 import { ordinaryDays } from './linkSide';
 import type { LinkEngine } from './linkWorkerClient';
 import type { PackedSide } from './packLinkSide';
@@ -20,6 +20,10 @@ export interface LinkStore {
   published(id: string): Promise<PublishedLink | undefined>;
   /** Writes both in one transaction. `link` gets the stored link, which may hold what the other application wrote. When it gives none, nothing is written. */
   save(id: string, link: (current: CostingLink | undefined) => CostingLink | undefined, published: PublishedLink): Promise<void>;
+  /** What was sent from there and has not been gone through (Decision 0102). */
+  changes(id: string): Promise<LinkChanges | undefined>;
+  /** Deletes the sides that were gone through and says what was taken, in one transaction. What was sent since stays. */
+  finish(id: string, changesId: string, sides: readonly SideName[], applied: readonly AppliedRoute[]): Promise<void>;
   /** Calls when the other application, or another tab, has written. */
   subscribe(listener: () => void): () => void;
 }
@@ -37,11 +41,21 @@ export interface LinkSources {
 export interface PairRequest { existing: CompareSideRequest | null; proposed: CompareSideRequest }
 
 /** A pair as the drawer shows it. */
-export interface LinkedPair { id: string; link: CostingLink; published: PublishedLink | undefined }
+export interface LinkedPair { id: string; link: CostingLink; published: PublishedLink | undefined; sent?: LinkChanges | undefined }
+
+/** Routes that a project of the other application handed over, and the Project they became (Decision 0102). */
+export interface HandedProject {
+  analysis: Named;
+  projectId: EntityId;
+  side: CompareSideRequest;
+  applied: AppliedRoute[];
+}
 
 export interface LinkCommands {
   /** Publishes the pair and gives its link id: that of the link that these two Trip profiles already have, or a new one. */
   open(projectId: EntityId, pair: PairRequest): Promise<string>;
+  /** Links a Project that was made of a handoff with the project that it came from. */
+  link(handed: HandedProject): Promise<void>;
   /** Publishes the pairs that may have changed: those with a side in the open Scenario, and those that lost a side or gained a name. */
   refresh(openScenarioId: EntityId | undefined): Promise<void>;
   /** The pairs that a Trip profile is in. */
@@ -93,8 +107,24 @@ export class LinkService implements LinkCommands {
       const known = [...links].find(([, link]) => link.costing.id === projectId && same(link.existing, existing) && same(link.proposed, proposed));
       const id = known?.[0] ?? this.newId();
       const link: CostingLink = { version: LINK_VERSION, analysis: null, taken: null, ...known?.[1], costing: { id: project.id, name: project.name }, existing, proposed };
-      await this.publish(id, link, true);
+      await this.publish(id, link, { analysis: null });
       return id;
+    });
+  }
+
+  link({ analysis, projectId, side, applied }: HandedProject): Promise<void> {
+    return this.queue(async () => {
+      const [project, proposed] = await Promise.all([this.sources.getProject(projectId), this.sideOf(side)]);
+      if (!project || !proposed) throw new Error('The imported Project could not be read.');
+      await this.publish(this.newId(), { version: LINK_VERSION, analysis, costing: { id: project.id, name: project.name }, existing: null, proposed, taken: null, applied }, { analysis, applied });
+    });
+  }
+
+  /** Publishes one pair as it is stored now. */
+  republish(id: string): Promise<void> {
+    return this.queue(async () => {
+      const link = (await this.store.links()).get(id);
+      if (link) await this.publish(id, link);
     });
   }
 
@@ -114,12 +144,12 @@ export class LinkService implements LinkCommands {
     const isOpen = SIDE_NAMES.some((name) => link[name]?.scenario.id === openScenarioId);
     const moved = !published || SIDE_NAMES.some((name) => link[name] && Boolean(published[name]?.removed) !== !(project && { existing, proposed }[name]));
     const renamed = (project && project.name !== link.costing.name) || (existing && rowStamp(existing) !== rowStamp(link.existing)) || (proposed && rowStamp(proposed) !== rowStamp(link.proposed));
-    if (isOpen || moved || renamed) await this.publish(id, link, false);
+    if (isOpen || moved || renamed) await this.publish(id, link);
   }
 
   async pairsOf(tripProfileId: EntityId): Promise<LinkedPair[]> {
     const own = [...await this.store.links()].filter(([, link]) => SIDE_NAMES.some((name) => link[name]?.tripProfile.id === tripProfileId));
-    return Promise.all(own.map(async ([id, link]) => ({ id, link, published: await this.store.published(id) })));
+    return Promise.all(own.map(async ([id, link]) => ({ id, link, published: await this.store.published(id), sent: await this.store.changes(id) })));
   }
 
   private queue<T>(work: () => Promise<T>): Promise<T> {
@@ -144,7 +174,8 @@ export class LinkService implements LinkCommands {
     };
   }
 
-  private async publish(id: string, link: CostingLink, opens: boolean): Promise<void> {
+  /** `fresh` is the other application's part of a link that is not stored. Without it, such a link is not made. */
+  private async publish(id: string, link: CostingLink, fresh?: Pick<CostingLink, 'analysis' | 'applied'>): Promise<void> {
     const before = await this.store.published(id);
     const project = await this.sources.getProject(link.costing.id);
     const sides = { existing: project ? await this.current(link.existing) : null, proposed: project ? await this.current(link.proposed) : null };
@@ -183,7 +214,7 @@ export class LinkService implements LinkCommands {
     // pair makes a link again, and a new one.
     await this.store.save(id, (now) => {
       if (now) return { ...now, ...named };
-      return opens ? { version: LINK_VERSION, analysis: null, taken: null, ...named } : undefined;
+      return fresh && { version: LINK_VERSION, analysis: fresh.analysis, taken: null, ...named, ...(fresh.applied ? { applied: fresh.applied } : {}) };
     }, published);
   }
 

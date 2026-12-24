@@ -1,8 +1,9 @@
 // Pairs shared with the Transit Analysis Tool (Decision 0100), on the invented pair of src/application/link/linkPairFixture.ts. The other
 // application is not here: its address gives an empty page, and each test does its part with IndexedDB alone, as it does. Screenshots go to
 // GTFS_SHOTS_DIR when that variable is set, for review.
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
+import { storedZip } from '../../src/testSupport/storedZip';
 import { runInPage } from './support/dexieEnv';
 import { chooseTripProfile, tripProfileSwitcher } from './support/ui';
 
@@ -40,7 +41,7 @@ const drawer = (page: Page) => page.getByRole('complementary', { name: 'Analysis
 const rowOf = (page: Page, name: string, index = 0) => drawer(page).getByRole('row', { name }).nth(index);
 
 /** Everything in one store of the shared database. */
-const stored = (page: Page, store: 'links' | 'published') => page.evaluate((name) => new Promise<Array<[string, Record<string, any>]>>((resolve, reject) => {
+const stored = (page: Page, store: 'links' | 'published' | 'changes') => page.evaluate((name) => new Promise<Array<[string, Record<string, any>]>>((resolve, reject) => {
   const request = indexedDB.open('mat3:link', 1);
   request.onerror = () => reject(request.error);
   request.onsuccess = () => {
@@ -64,6 +65,21 @@ const take = (page: Page, id: string) => page.evaluate((link) => new Promise<voi
     transaction.oncomplete = () => { request.result.close(); new BroadcastChannel('mat3:link').postMessage(link); resolve(); };
   };
 }), id);
+
+/** Leaves what the other application's own test has sent (`changes.json`, the same file in both repositories). */
+async function send(page: Page, id: string) {
+  const file = JSON.parse(readFileSync('tests/fixtures/costing-link/changes.json', 'utf8'));
+  const feed = [...storedZip(file.proposed.feed)];
+  await page.evaluate(({ link, changes, bytes }) => new Promise<void>((resolve) => {
+    const request = indexedDB.open('mat3:link', 1);
+    request.onsuccess = () => {
+      const transaction = request.result.transaction('changes', 'readwrite');
+      transaction.objectStore('changes').put({ ...changes, proposed: { ...changes.proposed, feed: new Uint8Array(bytes).buffer } }, link);
+      transaction.oncomplete = () => { request.result.close(); new BroadcastChannel('mat3:link').postMessage(link); resolve(); };
+    };
+  }), { link: id, changes: file, bytes: feed });
+}
+const review = (page: Page) => page.getByRole('dialog', { name: 'Update Frequent from analysis tool' });
 
 async function openFromCompare(page: Page): Promise<string> {
   await tab(page, 'Compare').click();
@@ -128,6 +144,57 @@ test('the trip profile menu opens that profile alone, and pairs that share it ar
   expect(page.context().pages()).toHaveLength(reused);
   await flag(page).click();
   await expect(drawer(page).getByRole('combobox', { name: 'Pair' }).getByRole('option')).toHaveCount(2);
+});
+
+test('what was sent waits in the drawer, is gone through, and can be undone', async ({ page }) => {
+  await openProject(page);
+  const id = await openFromCompare(page);
+  await take(page, id);
+  await send(page, id);
+  // The dot and the row are there without a reload. Nothing has changed yet.
+  await page.getByRole('button', { name: 'Analysis link, changes waiting' }).click();
+  await expect(rowOf(page, '10 Main Street', 1)).toContainText('Stops moved');
+  await expect(rowOf(page, '10 Airport')).toContainText('Not in costing tool');
+  await shot(page, 'link-drawer-sent');
+
+  await drawer(page).getByRole('button', { name: 'Update' }).click();
+  await expect(review(page).getByRole('row', { name: /Stops added/ })).toContainText('Main & 5th');
+  await expect(review(page).getByRole('row', { name: /Timepoint, stays/ })).toContainText('Center');
+  await expect(review(page).getByRole('checkbox', { name: 'Stops removed' })).toBeChecked();
+  await expect(review(page).getByRole('checkbox', { name: 'Miles changed' })).not.toBeChecked();
+  await shot(page, 'link-review');
+  await review(page).getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.getByRole('button', { name: 'Analysis link, changes waiting' })).toBeVisible();
+
+  await drawer(page).getByRole('button', { name: 'Update' }).click();
+  await review(page).getByRole('button', { name: 'Update' }).click();
+  await expect(review(page)).toHaveCount(0);
+  await expect(flag(page)).toBeVisible();
+  await expect(rowOf(page, '10 Airport')).toContainText('New');
+  await tab(page, 'Route').click();
+  await expect(page.getByRole('button', { name: 'Scenario: Frequent' })).toBeVisible();
+  expect(await stored(page, 'changes')).toEqual([]);
+  expect((await stored(page, 'links'))[0][1].applied.map((route: { from: string }) => route.from)).toEqual(['copy-10', 'drawn-airport']);
+
+  await page.locator('.notice').getByRole('button', { name: 'Undo' }).click();
+  await expect(rowOf(page, '10 Airport')).toHaveCount(0, { timeout: 15_000 });
+});
+
+test('the address that comes with what was sent opens the review, once', async ({ page }) => {
+  await openProject(page);
+  const id = await openFromCompare(page);
+  await send(page, id);
+  // In the open page, and when the page has just been opened.
+  await page.goto(`/#changes=${id}`);
+  await expect(review(page)).toBeVisible();
+  expect(new URL(page.url()).hash).toBe('');
+  await page.goto('about:blank');
+  await page.goto(`/#changes=${id}`);
+  await review(page).getByRole('button', { name: 'Update' }).click();
+  await expect(review(page)).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Scenario: Frequent' })).toBeVisible();
+  await page.goto(`/#changes=${id}`);
+  await expect(page.locator('.notice')).toContainText('No changes from the Transit Analysis Tool');
 });
 
 test('a warning in the drawer, and an address from the other application, open the place where it is dealt with', async ({ page }) => {

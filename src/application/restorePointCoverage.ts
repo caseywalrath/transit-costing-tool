@@ -198,6 +198,14 @@ export const GTFS_IMPORT_COVERAGE: Coverage = {
   addRoutes: { kind: 'importGtfsRoutes', resolve: async ([scenarioId]) => ({ scope: 'scenario', scenarioId: scenarioId as string }) },
 };
 
+/** Decision 0102. What was changed in the Transit Analysis Tool, taken over in one step; Undo gives the lines and stops back and removes the added Routes. */
+export const ANALYSIS_CHANGES_COVERAGE: Coverage = {
+  applyAnalysisChanges: { kind: 'applyAnalysisChanges', resolve: async ([write]) => {
+    const { scenarioId, routeId } = write as { scenarioId: string; routeId?: string };
+    return { scope: 'scenario', scenarioId, ...(routeId ? { refs: { routeId } } : {}) };
+  } },
+};
+
 export const PLANNED_FREQUENCY_COVERAGE: Coverage = {
   clearPlan: { kind: 'clearPlan', resolve: async ([routeId, serviceDayId], lookup) => {
     const route = await lookup.getRoute(routeId as string);

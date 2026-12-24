@@ -12,7 +12,7 @@ import { CostingApplicationService } from '../costingService';
 import { CompareService } from '../compare/compareService';
 import { memorySources, type TestRecords } from '../compare/compareTestSupport';
 import { createCompareEngine } from '../compare/compareWorkerClient';
-import type { CostingLink, PublishedLink } from './linkRecord';
+import type { AppliedRoute, CostingLink, LinkChanges, PublishedLink, SideName } from './linkRecord';
 import { LinkService, type LinkSources, type LinkStore } from './linkService';
 import { createLinkEngine } from './linkWorkerClient';
 
@@ -168,6 +168,17 @@ export class MemoryLinkStore implements LinkStore {
     this.stored.set(id, structuredClone({ link: next, published }));
   }
   subscribe() { return () => undefined; }
+  /** By link id. */
+  readonly sent = new Map<string, LinkChanges>();
+  async changes(id: string) { return structuredClone(this.sent.get(id)); }
+  async finish(id: string, changesId: string, sides: readonly SideName[], applied: readonly AppliedRoute[]) {
+    const [sent, stored] = [this.sent.get(id), this.stored.get(id)];
+    if (sent?.id === changesId) {
+      const left = { ...sent, ...Object.fromEntries(sides.map((name) => [name, null])) } as LinkChanges;
+      if (left.existing || left.proposed) this.sent.set(id, left); else this.sent.delete(id);
+    }
+    if (stored) stored.link.applied = [...stored.link.applied ?? [], ...applied];
+  }
 }
 
 export function pairService(records: PairRecords) {

@@ -58,6 +58,30 @@ describe('the shared database', () => {
     expect(await store.published('later')).toBeUndefined();
   });
 
+  it('reads what was sent, and deletes only the sides that were gone through', async () => {
+    const store = new IndexedDbLinkStore();
+    await store.save('one', () => ({ ...LINK, taken: { basis: 'estimate', chosen: false, existing: null, proposed: null }, applied: [{ route: 'r0', from: 'f0', mark: 'old', stops: {} }] }), PUBLISHED);
+    const side = { routes: [], drawn: [], feed: null };
+    const other = await openAsTheOther();
+    const put = (value: unknown) => done(other.transaction('changes', 'readwrite').objectStore('changes').put(value, 'one'));
+    await put({ version: 1, id: 'sent-1', existing: side, proposed: side });
+    expect((await store.changes('one'))?.id).toBe('sent-1');
+    expect(await store.changes('two')).toBeUndefined();
+
+    const applied = [{ route: 'r1', from: 'f1', mark: 'm', stops: {} }, { route: 'r0', from: 'f0', mark: 'new', stops: {} }];
+    await store.finish('one', 'sent-1', ['existing'], applied);
+    expect(await store.changes('one')).toMatchObject({ existing: null, proposed: side });
+    // One entry for each, and nothing else of the link changes.
+    expect((await store.links()).get('one')).toMatchObject({ taken: { basis: 'estimate' }, applied: [{ from: 'f1' }, { from: 'f0', mark: 'new' }] });
+
+    await put({ version: 1, id: 'sent-2', existing: null, proposed: side });
+    await store.finish('one', 'sent-1', ['proposed'], []);
+    expect((await store.changes('one'))?.id).toBe('sent-2');
+    await store.finish('one', 'sent-2', ['proposed'], []);
+    expect(await store.changes('one')).toBeUndefined();
+    other.close();
+  });
+
   it('lets the other application delete or change the database, and opens it again', async () => {
     const store = new IndexedDbLinkStore();
     await store.save('one', () => LINK, PUBLISHED);
