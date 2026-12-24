@@ -11,6 +11,7 @@ import {
   type OverviewResult,
   type StopTimesResult,
 } from '../../application/gtfs/gtfsWorkerClient';
+import type { AnalysisHandoff } from '../../application/gtfs/analysisHandoff';
 import type { AddRoutesReport } from '../../application/gtfs/gtfsImportService';
 import type { FeedJobResult } from '../../application/gtfs/gtfsImportService';
 import { type FeedSummary } from '../../domain/gtfs/summary';
@@ -110,6 +111,8 @@ export interface GtfsImportDialogProps {
   tripProfiles?: ReadonlyArray<{ id: string; name: string }>;
   workingTripProfileId?: string;
   blockingScenarios?: ReadonlyArray<{ id: string; name: string; tripProfileId: string }>;
+  /** Level A: Routes sent by the Transit Analysis Tool (Decision 0098). The dialog reads them on opening and goes on to the review by itself. */
+  handoff?: AnalysisHandoff;
   service?: GtfsImportCommands;
   /** Called after a successful import. The application closes the dialog. Without it the dialog closes itself. */
   onImported?: (outcome: GtfsImportOutcome) => void;
@@ -122,7 +125,8 @@ type StepNumber = 1 | 2 | 3 | 4 | 5;
 const SELECTION_SETTLE_MS = 600;
 const EMPTY_FILTER: RouteFilter = { query: '' };
 
-function titleOf(props: GtfsImportDialogProps): { title: string; target: string } {
+function titleOf(props: GtfsImportDialogProps, handoff: AnalysisHandoff | undefined): { title: string; target: string } {
+  if (handoff) return { title: `New project from Transit Analysis Tool: ${handoff.name}`, target: 'Target: new Project' };
   if (props.level === 'A') return { title: 'New project from GTFS feed', target: 'Target: new Project' };
   if (props.level === 'B') return { title: 'New scenario from GTFS feed', target: `Target: new Scenario in ${props.projectName ?? 'this Project'}` };
   return { title: 'Add routes from GTFS feed', target: `Target: Scenario "${props.scenarioName ?? ''}"` };
@@ -144,7 +148,11 @@ interface Translated {
 type ReviewState = { status: 'running' } | { status: 'error'; message: string } | { status: 'ready'; key: string; translated: Translated };
 
 export function GtfsImportDialog(props: GtfsImportDialogProps) {
-  const { title, target } = titleOf(props);
+  // What was sent, until the planner chooses another file instead.
+  const [handoff, setHandoff] = useState(props.handoff);
+  /** Whether the dialog still goes through the steps by itself (Decision 0098 item 4). */
+  const [advancing, setAdvancing] = useState(props.handoff !== undefined);
+  const { title, target } = titleOf(props, handoff);
   const titleId = useId();
   const client = useMemo<GtfsFeedJobClient>(() => createGtfsFeedJobClient(), []);
   useEffect(() => () => client.dispose(), [client]);
@@ -322,7 +330,19 @@ export function GtfsImportDialog(props: GtfsImportDialogProps) {
     }
   }
 
+  // A handoff is read once, when the dialog opens. The timer is cleared by the cleanup, so StrictMode's second run of the effect does not
+  // read it twice.
+  useEffect(() => {
+    const sent = props.handoff;
+    if (!sent) return undefined;
+    const timer = window.setTimeout(() => void chooseFile(sent.file), 0);
+    return () => window.clearTimeout(timer);
+    // The handoff the dialog opened with. The application gives another one a dialog of its own.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   function cancelReading() {
+    setAdvancing(false);
     cancelledRef.current = true;
     client.dispose();
     setReading(false);
@@ -377,6 +397,28 @@ export function GtfsImportDialog(props: GtfsImportDialogProps) {
     ? buildDaysView({ plan, planTables, choices, selectedIds, selectedSet, range, candidates, candidateDates, routes, level: props.level, scenarioServiceDays: props.scenarioServiceDays })
     : undefined;
   const problem = daysView?.problem;
+  const daysReady = daysView !== undefined;
+
+  // A handoff goes through the steps by itself, with every Route, the sender's annual days and the usual options (Decision 0098 item 4).
+  // Each step waits for what its Next button waits for. It stops at the review, or before it where the planner has something to correct.
+  useEffect(() => {
+    if (!advancing || !handoff) return;
+    if (step === 1) {
+      if (readError) setAdvancing(false);
+      else if (overview && !reading) {
+        setSelected(allRouteIds);
+        // The sender counts three kinds of days, so holidays get no days of their own.
+        setChoices({ ...NO_DAY_CHOICES, keepExtraHolidayDays: false, annualCountOverrides: { ...handoff.annualDays, holiday: 0 } });
+        setStep(canContinueFromRoutes(allRouteIds) ? 3 : 2);
+      }
+    } else if (step === 3) {
+      if (stopsError || planError || problem) setAdvancing(false);
+      else if (daysReady && facts) {
+        setStep(optionsBlocking === undefined ? 5 : 4);
+        setAdvancing(false);
+      }
+    } else setAdvancing(false);
+  }, [advancing, handoff, step, readError, overview, reading, allRouteIds, stopsError, planError, problem, daysReady, facts, optionsBlocking]);
 
   // Step 5 view.
   const ready = review.status === 'ready' && review.key === `${contextKey}|${overridesKey}` ? review : undefined;
@@ -415,7 +457,7 @@ export function GtfsImportDialog(props: GtfsImportDialogProps) {
     if (!withEdits) return;
     setImporting(true);
     setImportError(undefined);
-    const options: ScenarioFromFeedOptions = { ...withEdits, tables: planTables, routeIds: selectedIds, fileName, now: new Date().toISOString() };
+    const options: ScenarioFromFeedOptions = { ...withEdits, tables: planTables, routeIds: selectedIds, fileName, now: new Date().toISOString(), ...(handoff ? { projectName: handoff.name } : {}) };
     try {
       let outcome: GtfsImportOutcome;
       if (props.level === 'A') {
@@ -455,6 +497,9 @@ export function GtfsImportDialog(props: GtfsImportDialogProps) {
   const canGoToOptions = step === 3 && daysView !== undefined && problem === undefined;
   const canGoToReview = step === 4 && facts !== undefined && optionsBlocking === undefined;
   const canImport = step === 5 && ready !== undefined && props.service !== undefined && !importing;
+  // The step a handoff skipped held the focus, so it would be left on the page behind the dialog.
+  const importRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => { if (handoff && canImport && document.activeElement === document.body) importRef.current?.focus(); }, [handoff, canImport]);
   const createsText = ready && report ? createsLine(props.level, ready.translated.current.translation.routes.length, importedTripCount(report), ready.translated.current.translation.blocks.length) : '';
 
   return <ModalDialog labelledBy={titleId} className="confirm-dialog gtfs-import-dialog" onClose={props.onClose} busy={importing}>
@@ -472,7 +517,7 @@ export function GtfsImportDialog(props: GtfsImportDialogProps) {
       })}
     </ol>
     <div className="gtfs-import-body">
-      {step === 1 && <FeedStep view={feedView} onChoose={(file) => void chooseFile(file)} onCancelReading={cancelReading} />}
+      {step === 1 && <FeedStep view={feedView} onChoose={(file) => { setHandoff(undefined); setAdvancing(false); void chooseFile(file); }} onCancelReading={cancelReading} />}
       {step === 2 && <RoutesStep view={routesView} onFilter={setFilter} onToggle={(routeId, on) => setSelected((current) => {
         const next = new Set(current);
         if (on) next.add(routeId); else next.delete(routeId);
@@ -521,13 +566,13 @@ export function GtfsImportDialog(props: GtfsImportDialogProps) {
         {step === 5 && (importing ? 'Importing…' : createsText || (review.status === 'error' ? '' : 'Preparing the import…'))}
       </span>
       <div className="gtfs-buttons">
-        {step > 1 && <button type="button" disabled={importing} onClick={() => setStep((current) => (current > 1 ? (current - 1) as StepNumber : current))}>Back</button>}
+        {step > 1 && <button type="button" disabled={importing} onClick={() => { setAdvancing(false); setStep((current) => (current > 1 ? (current - 1) as StepNumber : current)); }}>Back</button>}
         <button type="button" disabled={importing} onClick={props.onClose}>Cancel</button>
         {step === 1 && <button type="button" className="primary" disabled={!canGoToRoutes} onClick={() => setStep(2)}>Next</button>}
         {step === 2 && <button type="button" className="primary" disabled={!canGoToDays} onClick={() => setStep(3)}>Next</button>}
         {step === 3 && <button type="button" className="primary" disabled={!canGoToOptions} onClick={() => setStep(4)}>Next</button>}
         {step === 4 && <button type="button" className="primary" disabled={!canGoToReview} onClick={() => setStep(5)}>Next</button>}
-        {step === 5 && <button type="button" className="primary" disabled={!canImport} onClick={() => void runImport()}>Import</button>}
+        {step === 5 && <button ref={importRef} type="button" className="primary" disabled={!canImport} onClick={() => void runImport()}>Import</button>}
       </div>
     </div>
   </ModalDialog>;

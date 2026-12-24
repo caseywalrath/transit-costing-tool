@@ -325,6 +325,8 @@ Deferred, as the backlog says. The one link to import: imported multi-route bloc
 
 Kept as written, last and optional. It needs I and E.
 
+The way in is built (2026-12-24): the Analysis app's Export menu sends its Routes here without a file (Decision 0098). Both apps' GTFS files already carried a round trip. Not started: updating Routes that were sent before instead of adding a Project, which needs Route ids that stay the same on both sides, and sending Routes back without a file.
+
 ---
 
 ## Part 7 — Phase I packages

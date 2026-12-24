@@ -31,6 +31,8 @@ export interface ScenarioFromFeedOptions {
   /** The name of the feed file, recorded in the import note. */
   fileName: string;
   now: string;
+  /** Level A: the name of the new Project when the feed comes from a named project of the Transit Analysis Tool (Decision 0098 item 5). */
+  projectName?: string;
   /** Planner choices for the ordinary service days. An absent value uses the default date (Decision 0089 item 16). */
   dates?: Partial<Record<'weekday' | 'saturday' | 'sunday', GtfsDate>>;
   /** Planner classes for holiday candidate dates. An absent date keeps its classification. */
@@ -359,12 +361,16 @@ export function scenarioFromFeed(projectId: EntityId, scenarioName: string, opti
   return { records, translation, counts: plan.counts };
 }
 
-/** Level A (Decision 0089 item 2): a new Project named "{agency} ({feed version or first date})" holding one Scenario "Existing service". */
+/**
+ * Level A (Decision 0089 item 2): a new Project named "{agency} ({feed version or first date})" holding one Scenario "Existing service".
+ * With `projectName`, the Project takes that name and the Scenario the name a new Project's has, since such Routes may be proposals.
+ */
 export function projectFromFeed(options: ScenarioFromFeedOptions): ProjectSnapshot {
   const range = requireRange(options.tables, new Set(options.routeIds));
   const label = feedVersionOf(options.tables) ?? isoDate(range.start);
-  const project = createProject(`${agencyName(options.tables, options.fileName)} (${label})`, options.now);
-  const { records } = scenarioFromFeed(project.id, 'Existing service', options);
+  const given = options.projectName?.trim();
+  const project = createProject(given || `${agencyName(options.tables, options.fileName)} (${label})`, options.now);
+  const { records } = scenarioFromFeed(project.id, given ? 'Scenario 1' : 'Existing service', options);
   return projectSnapshotWithScenario(
     {
       project,

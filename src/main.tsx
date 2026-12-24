@@ -16,6 +16,7 @@ import { CostingApplicationService } from './application/costingService';
 import { createCostingContextQueries } from './application/costingContext';
 import { LocalDataProtectionService, SaveStatusPublisher } from './application/saveStatus';
 import { LocalStorageDataProtectionStore } from './persistence/localDataProtectionStore';
+import { AnalysisHandoffStore } from './persistence/analysisHandoffStore';
 import { DexieRestorePoints } from './persistence/restorePointPersistence';
 import { RestorePointService } from './application/restorePointService';
 import { BLOCKING_COVERAGE, GTFS_IMPORT_COVERAGE, PLANNED_FREQUENCY_COVERAGE, ROUTE_DEFINITION_COVERAGE, TRIP_GENERATION_COVERAGE, withRestorePoints, type RestorePointLookup } from './application/restorePointCoverage';
@@ -128,6 +129,8 @@ async function start() {
   const plannedFrequencies = withRestorePoints(new PlannedFrequencyService(repository, undefined, saveStatus), PLANNED_FREQUENCY_COVERAGE, restorePoints, restorePoints, saveStatus, restoreLookup);
   // The GTFS import service. Its covered command is wired here, as the Route commands are, so that adding Routes takes a restore point.
   const gtfsImport = withRestorePoints(new GtfsImportService(repository, routeDefinitionCore, saveStatus), GTFS_IMPORT_COVERAGE, restorePoints, restorePoints, saveStatus, restoreLookup);
+  // What the Transit Analysis Tool leaves in this browser for this application (Decision 0098).
+  const analysisHandoffs = new AnalysisHandoffStore();
   // The GTFS export service (Decision 0090). It writes only the Scenario's remembered export settings, so it takes no restore point.
   const gtfsExport = new GtfsExportService(repository, saveStatus);
   const restoreService = new RestorePointService(restorePoints, restorePoints, {
@@ -138,7 +141,7 @@ async function start() {
     projectExists: async (id) => Boolean(await repository.db.projects.get(id)),
   }, saveStatus, () => routeDefinitionCore.forgetCopyUndos());
 
-  createRoot(document.getElementById('root')!).render(<React.StrictMode><App service={routeDefinition} tripService={tripGeneration} blockingService={blocking} costingService={costing} compareService={compare} plannedFrequencyService={plannedFrequencies} gtfsImportService={gtfsImport} gtfsExportService={gtfsExport} session={tabGuard} restorePoints={restoreService} /></React.StrictMode>);
+  createRoot(document.getElementById('root')!).render(<React.StrictMode><App service={routeDefinition} tripService={tripGeneration} blockingService={blocking} costingService={costing} compareService={compare} plannedFrequencyService={plannedFrequencies} gtfsImportService={gtfsImport} analysisHandoffs={analysisHandoffs} gtfsExportService={gtfsExport} session={tabGuard} restorePoints={restoreService} /></React.StrictMode>);
 }
 
 void start();

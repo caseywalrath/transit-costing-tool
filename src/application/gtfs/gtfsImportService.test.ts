@@ -192,6 +192,13 @@ describe('level A (importAsProject)', () => {
     expect(project.name).toBe('Mini Test Transit (2026-01-05)');
   });
 
+  it('takes the name it is given, and adds " 2" when a Project has it (Decision 0098 item 5)', async () => {
+    const { service } = await harness();
+    const options = optionsFrom(await miniTables(), { projectName: 'Colfax study' });
+    expect((await service.importAsProject(options)).name).toBe('Colfax study');
+    expect((await service.importAsProject(options)).name).toBe('Colfax study 2');
+  });
+
   it('creates one Scenario, "Existing service", whose Weekday holds the 25 mini trips', async () => {
     const { repository, service } = await harness();
     const project = await service.importAsProject(optionsFrom(await miniTables()));
