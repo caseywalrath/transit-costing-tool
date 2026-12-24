@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { CompareCommands } from '../../application/compare/compareService';
 import type { CompareOutcome, CompareProgress, CompareRequest, CompareSideRequest, CompareSuccess } from '../../application/compare/compareTypes';
+import type { PairRequest } from '../../application/link/linkService';
 import { comparisonCsvText, comparisonFileName, type ComparisonCsvHeading } from '../../domain/compare/comparisonCsv';
 import { matchServiceDays } from '../../domain/compare/serviceDayMatch';
 import type { CompareSide, ComparisonRow, Measure, SideChoice } from '../../domain/compare/types';
@@ -26,12 +27,14 @@ const SHOW_OPTIONS: ReadonlyArray<[CompareShowPreference, string]> = [['all', 'A
 const SORT_OPTIONS: ReadonlyArray<[CompareSortPreference, string]> = [['hours', 'Largest hours change'], ['route', 'Route order']];
 
 /** The Compare tab (Decision 0091). Read only: it saves nothing to the Project and takes no part in undo or in the navigation guard. */
-export function CompareWorkspace({ compareService, projectId, appScenarioId, appTripProfileId, onError }: {
+export function CompareWorkspace({ compareService, projectId, appScenarioId, appTripProfileId, onOpenAnalysis, onError }: {
   compareService: CompareApplication;
   projectId: string;
   /** The Scenario selected in the app and its working Trip profile: the first-open Baseline. */
   appScenarioId: string;
   appTripProfileId: string;
+  /** Opens the two sides in the Transit Analysis Tool (Decision 0100 item 3). */
+  onOpenAnalysis?: (pair: PairRequest) => void;
   onError: (error: unknown, fallback?: string) => void;
 }) {
   const [choices, setChoices] = useState<CompareScenarioChoice[]>();
@@ -136,6 +139,8 @@ export function CompareWorkspace({ compareService, projectId, appScenarioId, app
         <ChoiceSelect label="Rates" value={rates} onChange={(next) => update({ rates: next })} />
         <ChoiceSelect label="Day counts" value={counts} onChange={(next) => update({ counts: next })} />
       </div>
+      {/* One Trip profile on both sides is no pair: it opens alone. */}
+      {onOpenAnalysis && <button type="button" className="cmp-open" onClick={() => onOpenAnalysis({ existing: sides.baseline.tripProfileId === sides.proposed.tripProfileId ? null : sides.baseline, proposed: sides.proposed })}>Open in analysis tool</button>}
     </div>
     {busy && <div className="cmp-progress" role="status"><span>{progress?.message ?? 'Calculating…'}</span><span className="cmp-progress__track" aria-hidden="true"><i style={{ width: `${Math.round(progressFraction(progress) * 100)}%` }} /></span></div>}
     {outcome?.status === 'error' && <div className="costing-alert error" role="alert"><p>These two sides cannot be compared yet.</p><ul>{outcome.errors.flatMap((error, index) => errorLines(error, names, (finding) => costingFindingMessage(finding)).map((line, lineIndex) => <li key={`${index}-${lineIndex}`}>{line}</li>))}</ul></div>}

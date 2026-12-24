@@ -282,22 +282,48 @@ function join(parts: Uint8Array[]) {
 
 /** Creates one dependency-free ZIP archive containing stored (uncompressed) CSV entries. */
 export function createCsvArchive(files: CsvArchiveFile[]) {
+  return zipOf(files.map((file) => {
+    const contents = encoder.encode(file.contents);
+    return { filename: file.filename, contents, stored: contents };
+  }));
+}
+
+/**
+ * The same archive with its entries compressed, where the browser can (Decision 0100 item 4). A feed of a whole agency is ten times smaller
+ * this way, which matters for one that stays in the browser's storage.
+ */
+export async function createCompressedCsvArchive(files: CsvArchiveFile[]): Promise<Blob> {
+  return zipOf(await Promise.all(files.map(async (file) => {
+    const contents = encoder.encode(file.contents);
+    if (typeof CompressionStream === 'undefined') return { filename: file.filename, contents, stored: contents };
+    try {
+      const packed = await new Response(new Blob([contents]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer();
+      return { filename: file.filename, contents, stored: new Uint8Array(packed) };
+    } catch {
+      // A browser that has the class but not this format.
+      return { filename: file.filename, contents, stored: contents };
+    }
+  })));
+}
+
+/** `stored` is what the archive holds of an entry: `contents` itself, or `contents` compressed. */
+function zipOf(files: { filename: string; contents: Uint8Array; stored: Uint8Array }[]) {
   const localParts: Uint8Array[] = [];
   const centralParts: Uint8Array[] = [];
   let localOffset = 0;
-  for (const file of files) {
-    const name = encoder.encode(file.filename);
-    const contents = encoder.encode(file.contents);
+  for (const { filename, contents, stored } of files) {
+    const name = encoder.encode(filename);
     const checksum = crc32(contents);
+    const method = stored === contents ? 0 : 8;
     const localHeader = join([
-      u32(0x04034b50), u16(20), u16(0x0800), u16(0), u16(0), u16(0), u32(checksum), u32(contents.length), u32(contents.length), u16(name.length), u16(0), name,
+      u32(0x04034b50), u16(20), u16(0x0800), u16(method), u16(0), u16(0), u32(checksum), u32(stored.length), u32(contents.length), u16(name.length), u16(0), name,
     ]);
-    localParts.push(localHeader, contents);
+    localParts.push(localHeader, stored);
     const centralHeader = join([
-      u32(0x02014b50), u16(20), u16(20), u16(0x0800), u16(0), u16(0), u16(0), u32(checksum), u32(contents.length), u32(contents.length), u16(name.length), u16(0), u16(0), u16(0), u16(0), u32(0), u32(localOffset), name,
+      u32(0x02014b50), u16(20), u16(20), u16(0x0800), u16(method), u16(0), u16(0), u32(checksum), u32(stored.length), u32(contents.length), u16(name.length), u16(0), u16(0), u16(0), u16(0), u32(0), u32(localOffset), name,
     ]);
     centralParts.push(centralHeader);
-    localOffset += localHeader.length + contents.length;
+    localOffset += localHeader.length + stored.length;
   }
   const centralDirectory = join(centralParts);
   const localDirectory = join(localParts);

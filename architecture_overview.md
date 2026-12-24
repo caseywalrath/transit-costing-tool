@@ -344,6 +344,16 @@ Decision 0089. A GTFS feed (ZIP or folder) is read in a Web Worker: `src/persist
 
 Decision 0098. The Transit Analysis Tool is published at the same web address and so shares the browser's storage. It leaves Routes as a zipped feed, with a project name and annual days, in its own database (`mat3:costing`) and opens this application at `#analysis={id}`. `src/persistence/analysisHandoffStore.ts` reads and deletes that record without creating or upgrading the database, `src/application/gtfs/analysisHandoff.ts` checks it, `src/ui/gtfs/useAnalysisHandoff.ts` watches the address, and the import dialog opens at level A and goes to its Review step by itself. Nothing is written before Import.
 
+## Link with the Transit Analysis Tool
+
+Decision 0100. A pair of trip profiles (existing and proposed) can stay linked with one project of the Transit Analysis Tool. The two applications meet only in the shared database `mat3:link`.
+
+- **`src/application/link/`**: `linkRecord.ts` (the shared shapes and checks), `linkSide.ts` (one side as a feed with record IDs, its routes and their fingerprints), `linkFigures.ts` (hours and cost by route and day type), `linkService.ts` (opens a pair, publishes pairs that changed), `linkRows.ts` (what the drawer says), `linkAddress.ts` (the addresses that open one application from the other), and a worker for building the feeds.
+- **`src/persistence/linkStore.ts`**: the shared database and its broadcast channel. It is not part of the Dexie schema or of a backup.
+- **`src/ui/link/`**: `useAnalysisLinks.ts` (when pairs are published and read), `LinkDrawer.tsx`, and `openAnalysis.ts` (the new tab).
+- Costs come from `CompareService.costSides`, so they are the Compare tab's.
+- `tests/fixtures/costing-link/pair.json` is the contract: a test here writes it, and a test in the other repository reads it.
+
 ## GTFS Export Model
 
 Decision 0090. `src/domain/gtfsExport/` builds a GTFS feed from a Scenario as pure text files: stop identity (shared stop IDs within 30 m merge, missing IDs generated), calendar from a date range and holidays, trips with derived stop times, blocks, straight-line shapes, feed info, checks and a report. Decision 0097 adds location checks: a stop ID conflict names both locations, and `locationChecks.ts` warns about a stop implausibly far from its pattern neighbours. `src/application/gtfsExport/` reads the Scenario, runs the build in a Web Worker (a whole large feed takes 3–5 s), saves the remembered `Scenario.gtfsExportSettings` (backup schema 18) and writes a stored ZIP. The dialog is in `src/ui/gtfsExport/`. Every export imports back through the GTFS import with the same trips, times and blocks (`roundTrip.test.ts`).

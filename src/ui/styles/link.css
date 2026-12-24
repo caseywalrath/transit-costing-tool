@@ -1,0 +1,22 @@
+/* The Analysis link (Decision 0100): the flag beside the Project's name, and its drawer. */
+.link-flag { flex: none; border-color: transparent; background: transparent; color: var(--color-accent); }
+.link-flag svg { width: 18px; height: 18px; }
+.link-flag:hover:not(:disabled), .link-flag[aria-expanded='true'] { border-color: var(--color-border); background: var(--color-surface); }
+.link-drawer { width: min(480px, 46vw); }
+.link-drawer .shift-drawer-body { gap: var(--space-4); }
+.link-facts { display: grid; gap: var(--space-1); margin: 0; }
+.link-facts > div { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: var(--space-2); align-items: baseline; }
+.link-facts dt { color: var(--color-text-muted); font-size: var(--font-size-label); font-weight: var(--font-weight-bold); }
+.link-facts dd { display: flex; flex-wrap: wrap; gap: 0 var(--space-3); margin: 0; min-width: 0; overflow-wrap: anywhere; }
+/* A short list in a narrow place: nothing scrolls under its headings, so nothing of it sticks. */
+.link-table { min-width: 0; }
+.link-table th, .link-table td { position: static; padding: var(--space-1) var(--space-3) var(--space-1) 0; background: none; vertical-align: baseline; white-space: normal; }
+.link-table thead th { border-bottom: 0; white-space: nowrap; }
+.link-table thead tr:last-child th { font-weight: var(--font-weight-regular); }
+.link-table tbody th { width: 40%; color: var(--color-text); font-size: inherit; font-weight: var(--font-weight-regular); overflow-wrap: anywhere; }
+.link-table tbody tr:last-child > * { border-bottom: 0; }
+.link-table .link-table__side th { padding-top: var(--space-4); font-weight: var(--font-weight-bold); }
+.link-warning { min-height: 0; border: 0; padding: 0; background: none; color: var(--color-warn); font: inherit; text-align: left; }
+button.link-warning { text-decoration: underline; cursor: pointer; }
+.link-waits { color: var(--color-accent-strong); font-weight: var(--font-weight-semibold); }
+.link-same { color: var(--color-text-subtle); }

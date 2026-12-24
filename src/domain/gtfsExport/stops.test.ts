@@ -75,6 +75,31 @@ function inputOf(routes: ExportRouteInput[], nodes: ExportNodeInput[] = NODES): 
 
 const FIXTURE_STOP_IDS = ['1001', '1002', '1003', '2002', 'T1-1'];
 
+describe('exportStops: with record IDs (Decision 0100 item 4)', () => {
+  const idsOf = (routes: ExportRouteInput[]) => exportStops({ ...inputOf(routes), recordIds: true });
+
+  it('names a stop without an entered ID by its record, and says which records each stop stands for', () => {
+    const result = idsOf([fixtureRoute(), routeWith('route-t2', 'T2', [onePoint('pat-t2', 'pp-t2', 'n-bravo', undefined, 39.718)])]);
+    expect(result.stops.map((stop) => stop.stopId)).toEqual(['1001', '1002', '1003', '2002', 'n-bravo-0', 'rs-main']);
+    expect(result.recordsByStopId!.get('1001')).toEqual(['p:pat-ac:pp-ac-alpha', 'p:pat-ca:pp-ca-alpha']);
+    expect(result.recordsByStopId!.get('rs-main')).toEqual(['s:route-t1:rs-main']);
+    expect(result.byRouteStop.get('route-t1')!.get('rs-main')).toBe('rs-main');
+  });
+
+  it('gives one ID at two places two stops, where an export refuses', () => {
+    const second = routeWith('route-t2', 'T2', [onePoint('pat-t2', 'pp-t2', 'n-alpha', '1001', north(39.7, 40)), onePoint('pat-t3', 'pp-t3', 'n-alpha', '1001', north(39.7, 45)), onePoint('pat-t4', 'pp-t4', 'n-alpha', '1001', north(39.7, 5))]);
+    const result = idsOf([fixtureRoute(), second]);
+    expect(result.refusals).toEqual([]);
+    expect(result.recordsByStopId!.get('pp-t2')).toEqual(['p:pat-t2:pp-t2', 'p:pat-t3:pp-t3']);
+    expect(result.byTimepoint.get('pat-t3')!.get('pp-t3')).toBe('pp-t2');
+    expect(result.byTimepoint.get('pat-t4')!.get('pp-t4')).toBe('1001');
+  });
+
+  it('says nothing about records in an ordinary export', () => {
+    expect(exportStops(inputOf([fixtureRoute()])).recordsByStopId).toBeUndefined();
+  });
+});
+
 describe('exportStops: fixture Scenario', () => {
   it('builds the five stops, one generated-ID warning and the stop maps', () => {
     const result = exportStops(inputOf([fixtureRoute()]));

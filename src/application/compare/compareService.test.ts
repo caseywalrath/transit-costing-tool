@@ -4,7 +4,7 @@ import type { CostingAssumptionsInput } from '../../domain/costing';
 import type { CostBasis } from '../ports';
 import { assumptionsRecord, directEstimate, EXAMPLE, exampleRecords, goldenRecords, goldenSide, memorySources, withScenarioCopy, type ReadCounts, type TestRecords } from './compareTestSupport';
 import type { CompareProgress, CompareRequest, CompareSuccess, SideComputeInput } from './compareTypes';
-import { CompareService } from './compareService';
+import { CompareService, type CostedSide } from './compareService';
 import { createCompareEngine, type CompareEngine } from './compareWorkerClient';
 import { computeSide } from './sideCompute';
 
@@ -372,5 +372,39 @@ describe('Progress', () => {
     expect(seen.some((progress) => progress.message === 'Costing baseline…')).toBe(true);
     // Annual: the figures are weighted by each day's count and the peak names its day.
     expect(outcome.comparison.totals.peakVehicles.dayName).toBeDefined();
+  });
+});
+
+describe('sides costed without comparing them (Decision 0100 item 5)', () => {
+  const rateOf = (records: TestRecords, scenarioId: string, rate: number | undefined) => {
+    const own = records.costingAssumptions.find((item) => item.scenarioId === scenarioId)!;
+    if (rate === undefined) delete own.enteredRate; else own.enteredRate = rate;
+  };
+  const costed = (side: CostedSide | null) => side!.result.status;
+
+  it('uses the baseline rate and annual counts on both, as the Compare tab first does', async () => {
+    const records = exampleRecords();
+    rateOf(records, EXAMPLE.proposed.scenarioId, 250);
+    const { service, spy } = serviceOf(records);
+    await compare(service, { baseline: EXAMPLE.baseline, proposed: EXAMPLE.proposed, day: 'annual', rates: 'baseline', counts: 'baseline' });
+    expect(spy.inputs).toHaveLength(2);
+    const sides = await service.costSides(EXAMPLE);
+    // The comparison's own sides are used again, so nothing was costed twice.
+    expect(spy.inputs).toHaveLength(2);
+    expect(sides.proposed!.assumptions.enteredRate).toBe(sides.baseline!.assumptions.enteredRate);
+    expect([costed(sides.baseline), costed(sides.proposed)]).toEqual(['ok', 'ok']);
+  });
+
+  it('uses the proposed rate where the baseline has none, and its own for a side alone', async () => {
+    const records = exampleRecords();
+    rateOf(records, EXAMPLE.baseline.scenarioId, undefined);
+    rateOf(records, EXAMPLE.proposed.scenarioId, 250);
+    const { service } = serviceOf(records);
+    const both = await service.costSides(EXAMPLE);
+    expect([both.baseline!.assumptions.enteredRate, both.proposed!.assumptions.enteredRate]).toEqual([250, 250]);
+    const alone = await service.costSides({ baseline: null, proposed: EXAMPLE.proposed });
+    expect(alone.baseline).toBeNull();
+    expect(alone.proposed!.assumptions.enteredRate).toBe(250);
+    await expect(service.costSides({ baseline: null, proposed: { ...EXAMPLE.proposed, tripProfileId: 'gone' } })).rejects.toThrow();
   });
 });

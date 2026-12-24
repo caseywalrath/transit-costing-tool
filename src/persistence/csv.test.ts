@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { metadata } from '../domain/ids';
-import { authoritativeTripsCsv, blockingActivitiesCsv, blockingBlocksCsv, blockingScenariosCsv, blockingSummariesCsv, blocksCsv, costingCsvFiles, createCsvArchive, csvEscape, generationSetsCsv, patternPointsCsv, routeCsv, scheduledPointsCsv, tripsCsv } from './csv';
+import { authoritativeTripsCsv, blockingActivitiesCsv, blockingBlocksCsv, blockingScenariosCsv, blockingSummariesCsv, blocksCsv, costingCsvFiles, createCompressedCsvArchive, createCsvArchive, csvEscape, generationSetsCsv, patternPointsCsv, routeCsv, scheduledPointsCsv, tripsCsv } from './csv';
 import type { CostingAssumptionsInput, CostingCalculationResult } from '../domain/costing';
 import type { EstimatedCostingCalculationResult } from '../domain/estimatedCosting';
+import { openZipEntry, readZipEntries } from './gtfs/zipReader';
 
 describe('CSV serializers', () => {
   it('escapes commas, quotes, and newlines', () => {
@@ -248,5 +249,15 @@ describe('CSV serializers', () => {
     expect(archiveText).toContain('costing-exclusions.csv');
     expect(archiveText).toContain('costing-routes.csv');
     expect([...bytes.slice(-22, -18)]).toEqual([0x50, 0x4b, 0x05, 0x06]);
+  });
+
+  it('compresses an archive that stays in the browser, and reads back the same (Decision 0100 item 4)', async () => {
+    const files = [{ filename: 'stops.txt', contents: `stop_id,stop_name\n${'1001,Main Street at 40th Avenue\n'.repeat(500)}` }, { filename: 'empty.txt', contents: '' }];
+    const bytes = new Uint8Array(await (await createCompressedCsvArchive(files)).arrayBuffer());
+    expect(bytes.length).toBeLessThan(files[0].contents.length / 10);
+    const entries = readZipEntries(bytes);
+    expect(entries.map((entry) => [entry.name, entry.method, entry.uncompressedSize])).toEqual([['stops.txt', 8, files[0].contents.length], ['empty.txt', 8, 0]]);
+    const read = await Promise.all(entries.map(async (entry) => new Response(openZipEntry(bytes, entry)).text()));
+    expect(read).toEqual(files.map((file) => file.contents));
   });
 });

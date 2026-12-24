@@ -40,8 +40,20 @@ interface StopRecord {
   mergeable?: boolean;
   /** Where the final stop ID is written once the IDs are settled: the Route's or pattern's map and the entry's key. */
   bind: { map: Map<string, string>; key: string };
+  /** Decision 0100 item 4: the stored record's ID, and the name another application hands back for it. */
+  recordId: string;
+  recordKey: string;
   location?: Location;
 }
+
+/**
+ * Decision 0100 item 4. How a feed with record IDs names a stored stop: a Route stop of a Route, or a timepoint of a pattern. The other
+ * application keeps these as they are and hands them back.
+ */
+export const stopRecordKey = {
+  routeStop: (routeId: string, routeStopId: string): string => `s:${routeId}:${routeStopId}`,
+  timepoint: (patternId: string, patternPointId: string): string => `p:${patternId}:${patternPointId}`,
+};
 
 interface LocatedRecord extends StopRecord {
   location: Location;
@@ -83,7 +95,7 @@ export function exportStops(input: ExportStopInput): ExportStopsResult {
         // Decision 0090 item 6: counted among the Route's stops without an ID, in Route stop order, from 1. Stops that no exported
         // pattern places are counted too, so an ID does not change when a placement changes.
         unnamedCount += 1;
-        stopId = `${route.routeId}-${unnamedCount}`;
+        stopId = input.recordIds ? routeStop.id : `${route.routeId}-${unnamedCount}`;
       }
       if (!placed.has(routeStop.id)) continue;
       addRecord({
@@ -96,6 +108,8 @@ export function exportStops(input: ExportStopInput): ExportStopsResult {
         generatedKey: generated ? `routeStop|${route.id}|${routeStop.id}` : undefined,
         mergeable: false,
         bind: { map: routeStopIds, key: routeStop.id },
+        recordId: routeStop.id,
+        recordKey: stopRecordKey.routeStop(route.id, routeStop.id),
         location: hasCoordinates(routeStop) ? { latitude: routeStop.latitude, longitude: routeStop.longitude } : undefined,
       });
     }
@@ -113,7 +127,7 @@ export function exportStops(input: ExportStopInput): ExportStopsResult {
         const name = node.name.trim();
         const enteredCode = blankToUndefined(point.stopCode);
         // Decision 0090 item 6: a timepoint without an ID is named after its Node's short name, or its name, and its direction.
-        const stopId = enteredCode ?? `${route.routeId}-${node.shortName?.trim() || name}-${directionDigit}`;
+        const stopId = enteredCode ?? (input.recordIds ? `${node.id}-${directionDigit}` : `${route.routeId}-${node.shortName?.trim() || name}-${directionDigit}`);
         addRecord({
           kind: 'timepoint',
           routeId: route.id,
@@ -127,6 +141,8 @@ export function exportStops(input: ExportStopInput): ExportStopsResult {
           generatedKey: enteredCode === undefined ? `timepoint|${route.id}|${node.id}|${directionDigit}` : undefined,
           mergeable: true,
           bind: { map: timepointIds, key: point.id },
+          recordId: point.id,
+          recordKey: stopRecordKey.timepoint(pattern.id, point.id),
           location: hasCoordinates(point) ? { latitude: point.latitude, longitude: point.longitude } : undefined,
         });
       }
@@ -134,6 +150,7 @@ export function exportStops(input: ExportStopInput): ExportStopsResult {
   }
 
   assignGeneratedIds(records);
+  if (input.recordIds) separatePlaces(records.filter(isLocated));
   const warnedIds = new Set<string>();
   for (const record of records) {
     // Once per distinct generated stop ID, not per record.
@@ -185,7 +202,30 @@ export function exportStops(input: ExportStopInput): ExportStopsResult {
   }
   stops.sort((left, right) => compareStopIds(left.stopId, right.stopId));
 
-  return { stops, byRouteStop, byTimepoint, refusals, warnings };
+  if (!input.recordIds) return { stops, byRouteStop, byTimepoint, refusals, warnings };
+  const recordsByStopId = new Map([...groups].map(([stopId, group]) => [stopId, group.map((record) => record.recordKey)] as const));
+  return { stops, recordsByStopId, byRouteStop, byTimepoint, refusals, warnings };
+}
+
+/**
+ * Decision 0100 item 4. Under one stop ID, a record that is more than `STOP_MERGE_METERS` from the first becomes a stop of its own, named
+ * by its record's ID, where an export refuses. A further record at that second place joins it. A picture of the network is of use
+ * with a stop ID entered twice; a feed for other people is not.
+ */
+function separatePlaces(records: LocatedRecord[]): void {
+  const places = new Map<string, LocatedRecord[]>();
+  for (const record of records) {
+    const firsts = places.get(record.stopId);
+    if (firsts === undefined) { places.set(record.stopId, [record]); continue; }
+    const place = firsts.find((first) => mayMerge(first, record) && greatCircleMiles(first.location, record.location) * METERS_PER_MILE <= STOP_MERGE_METERS);
+    if (place === undefined) {
+      firsts.push(record);
+      record.stopId = record.recordId;
+    } else {
+      record.stopId = place.stopId;
+    }
+    record.bind.map.set(record.bind.key, record.stopId);
+  }
 }
 
 /**

@@ -59,6 +59,13 @@ interface LightSide {
   assumptions: CostingAssumptionsInput;
 }
 
+/** A side with what it was costed with, after the choices: its service days with their annual counts, and its assumptions. */
+export interface CostedSide {
+  serviceDays: ServiceDayDefinition[];
+  assumptions: CostingAssumptionsInput;
+  result: SideComputation;
+}
+
 const sideLabel = (side: CompareSide) => side;
 
 /** JSON with object keys in sorted order, so two equal values always make one cache key, however their fields were assembled. */
@@ -97,11 +104,7 @@ export class CompareService implements CompareCommands {
   }
 
   async compare(request: CompareRequest, onProgress?: (progress: CompareProgress) => void): Promise<CompareOutcome> {
-    const stamp = this.saveStamp();
-    if (stamp !== this.cacheStamp) {
-      this.cache.clear();
-      this.cacheStamp = stamp;
-    }
+    this.renewCache();
 
     onProgress?.({ stage: 'reading', side: 'baseline', done: 0, total: 2, message: 'Reading baseline…' });
     const baseline = await this.readLight(request.baseline, 'baseline');
@@ -147,6 +150,43 @@ export class CompareService implements CompareCommands {
       dayPairs,
       sides: { baseline: baselineResult.info, proposed: proposedResult.info },
     };
+  }
+
+  /**
+   * Both sides costed as `compare` costs them, without comparing them (Decision 0100 item 5). They use the baseline's rate and annual
+   * counts. Where the baseline has no rate, they use the proposed side's: a pair is then not left without figures for a rate that was
+   * entered once. A side alone uses its own. Throws when a side is no longer there.
+   */
+  async costSides(request: { baseline: CompareSideRequest | null; proposed: CompareSideRequest | null }): Promise<{ baseline: CostedSide | null; proposed: CostedSide | null }> {
+    this.renewCache();
+    const read = async (side: CompareSide): Promise<LightSide | null> => {
+      const own = request[side];
+      if (!own) return null;
+      const light = await this.readLight(own, side);
+      if ('error' in light) throw new Error(light.error.detail);
+      return light;
+    };
+    const [baseline, proposed] = [await read('baseline'), await read('proposed')];
+    let assumptions = { baseline: baseline?.assumptions, proposed: proposed?.assumptions };
+    let counted: { baseline: CountSide | null; proposed: CountSide | null } = { baseline, proposed };
+    if (baseline && proposed) {
+      assumptions = applyRateChoice(baseline.assumptions.enteredRate === undefined ? 'proposed' : 'baseline', baseline.assumptions, proposed.assumptions);
+      counted = applyCountChoice('baseline', baseline, proposed, matchRoutes(baseline.routes, proposed.routes).pairs, matchServiceDays(baseline.serviceDays, proposed.serviceDays));
+    }
+    const cost = async (side: CompareSide, light: LightSide | null): Promise<CostedSide | null> => {
+      const [own, counts] = [assumptions[side], counted[side]];
+      if (!light || !own || !counts) return null;
+      return { serviceDays: counts.serviceDays, assumptions: own, result: await this.sideResult(light.request, side, light.basis, counts, own) };
+    };
+    return { baseline: await cost('baseline', baseline), proposed: await cost('proposed', proposed) };
+  }
+
+  /** Forgets the cached sides once anything has been saved. */
+  private renewCache(): void {
+    const stamp = this.saveStamp();
+    if (stamp === this.cacheStamp) return;
+    this.cache.clear();
+    this.cacheStamp = stamp;
   }
 
   /** The cheap read of a side: its Routes, service days and assumptions, after checking that the Trip profile and Blocking scenario belong together. */
