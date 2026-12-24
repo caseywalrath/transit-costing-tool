@@ -28,13 +28,18 @@ const cellsOf = (link: CostingLink, published: PublishedLink, routeId: string) =
 
 describe('the basis of both sides', () => {
   it('is Blocks only where both are fully blocked, unless the estimate was chosen', async () => {
-    const { published } = await pairOf();
-    expect(basisOf(published, null)).toBe('estimate');
-    expect(basisOf(published, takenOf(published, 'blocks', true))).toBe('estimate');
+    const { link, published } = await pairOf();
+    const basis = (pair: PublishedLink, taken: TakenLink | null) => basisOf({ ...link, taken }, pair);
+    expect(basis(published, null)).toBe('estimate');
+    expect(basis(published, takenOf(published, 'blocks', true))).toBe('estimate');
     const both = { ...published, proposed: published.existing };
-    expect(basisOf(both, null)).toBe('blocks');
-    expect(basisOf(both, takenOf(both, 'estimate', true))).toBe('estimate');
-    expect(basisOf(both, takenOf(both, 'estimate', false))).toBe('blocks');
+    expect(basis(both, null)).toBe('blocks');
+    expect(basis(both, takenOf(both, 'estimate', true))).toBe('estimate');
+    expect(basis(both, takenOf(both, 'estimate', false))).toBe('blocks');
+  });
+  it('leaves out a side that the other application has let go of, although it is still published', async () => {
+    const { link, published } = await pairOf();
+    expect(basisOf({ ...link, proposed: null }, published)).toBe('blocks');
   });
   it('names the side that is not fully blocked', async () => {
     const { link, published } = await pairOf();

@@ -161,9 +161,11 @@ export class MemoryLinkStore implements LinkStore {
   saves = 0;
   async links() { return new Map([...this.stored].map(([id, { link }]) => [id, structuredClone(link)] as const)); }
   async published(id: string) { return structuredClone(this.stored.get(id)?.published); }
-  async save(id: string, link: (current: CostingLink | undefined) => CostingLink, published: PublishedLink) {
+  async save(id: string, link: (current: CostingLink | undefined) => CostingLink | undefined, published: PublishedLink) {
+    const next = link(this.stored.get(id)?.link);
+    if (!next) return;
     this.saves += 1;
-    this.stored.set(id, structuredClone({ link: link(this.stored.get(id)?.link), published }));
+    this.stored.set(id, structuredClone({ link: next, published }));
   }
   subscribe() { return () => undefined; }
 }

@@ -1,7 +1,7 @@
 // What this application and the Transit Analysis Tool share (Decision 0100). Both are published at one web address, so they share the
 // browser's storage. They meet in one small database, `mat3:link`, and neither reads or writes the other's own data.
 //
-// The other application keeps the same shapes in `v3/src/costingLink.ts` of caseywalrath/transit-analysis-tool. Change both at once, with a
+// The other application keeps the same shapes in `v3/src/project/costingRecord.ts` of caseywalrath/transit-analysis-tool. Change both at once, with a
 // new `version`. `tests/fixtures/costing-link/pair.json` is the same file in both repositories, and a test on each side reads or writes it.
 
 export const LINK_VERSION = 1;

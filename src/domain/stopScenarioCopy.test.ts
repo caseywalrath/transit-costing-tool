@@ -103,6 +103,16 @@ describe('planStopScenarioCopy (Decision 0099)', () => {
     expect(set.placementsByPatternId['t/One'].map(({ stopId }) => stopId)).toEqual(set.placementsByPatternId['t/Two'].map(({ stopId }) => stopId));
   });
 
+  it('gives a stop its ID and uses that stop on the patterns that had none, whichever pattern comes first', () => {
+    for (const has of ['One', 'Two']) {
+      const target = side('t', { One: { points: ['A', 'B'] }, Two: { points: ['A', 'B'] } }, [{ name: 'Elm' }], { [has]: [[0, 0]] });
+      const source = side('s', { Main: { points: ['A', 'B'] } }, [{ name: 'Elm', stopCode: '10', ...at(1.5) }], { Main: [[0, 0]] });
+      const { set, stopsOf } = copy(target, source);
+      expect(set.stops).toEqual([{ id: 't-s0', name: 'Elm', stopCode: '10', ...at(1.5) }]);
+      expect([stopsOf('t/One'), stopsOf('t/Two')]).toEqual([['0:Elm:interpolate'], ['0:Elm:interpolate']]);
+    }
+  });
+
   it('adds no stop without a place from a scenario that has no stops', () => {
     const plan = planStopScenarioCopy({ target: side('t', { Main: { points: ['A', 'C'] } }), source: side('s', { Main: { points: ['A', 'B', 'C'] } }) });
     expect(isEmptyStopCopy(plan)).toBe(true);

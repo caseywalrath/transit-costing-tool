@@ -112,7 +112,8 @@ export function App({ service, tripService, blockingService, costingService, com
   const findings = useMemo(() => aggregate ? service.validate(aggregate) : [], [aggregate, service]);
   const selectedPattern = aggregate?.patterns.find((pattern) => pattern.id === selectedPatternId);
 
-  async function reload(projectToLoad = projectId, scenarioToLoad = scenarioId, routeToLoad = routeId) {
+  /** `profileToOpen` is taken only when the Scenario has it. */
+  async function reload(projectToLoad = projectId, scenarioToLoad = scenarioId, routeToLoad = routeId, profileToOpen?: string) {
     const workspace = await service.loadWorkspace(projectToLoad, scenarioToLoad, routeToLoad);
     setLoadFailed(false);
     const nextProjects = workspace.projects; setProjects(nextProjects);
@@ -128,9 +129,10 @@ export function App({ service, tripService, blockingService, costingService, com
     // exists the first time this Scenario opens in this page, say which one is open instead.
     const rememberedProfileId = workingContext.current.scenarios[scenario.id]?.tripProfileId;
     const rememberedProfile = tripProfiles.find((profile) => profile.id === rememberedProfileId);
-    if (rememberedProfileId && !rememberedProfile && tripProfiles[0] && !openedScenarios.current.has(scenario.id)) setNotice({ kind: 'info', text: `The trip profile open last time is no longer in this scenario. ${tripProfiles[0].name} is open.` });
+    const askedProfile = tripProfiles.find((profile) => profile.id === profileToOpen);
+    if (rememberedProfileId && !rememberedProfile && !askedProfile && tripProfiles[0] && !openedScenarios.current.has(scenario.id)) setNotice({ kind: 'info', text: `The trip profile open last time is no longer in this scenario. ${tripProfiles[0].name} is open.` });
     openedScenarios.current.add(scenario.id);
-    setWorkspaceTripProfileId((current) => current && tripProfiles.some((profile) => profile.id === current) ? current : rememberedProfile?.id ?? tripProfiles[0]?.id ?? '');
+    setWorkspaceTripProfileId((current) => askedProfile?.id ?? (current && tripProfiles.some((profile) => profile.id === current) ? current : rememberedProfile?.id ?? tripProfiles[0]?.id ?? ''));
     const route = workspace.aggregate?.route;
     setRouteId(route?.id ?? '');
     const nextAggregate = workspace.aggregate; setAggregate(nextAggregate);
@@ -277,7 +279,7 @@ export function App({ service, tripService, blockingService, costingService, com
   useEffect(() => {
     const place = startPlace.current;
     const preference = place ?? loadSelectionPreference();
-    void reload(preference.projectId, preference.scenarioId, preference.routeId).then(() => { if (place) showPlace(place); }).catch((error) => { setLoadFailed(true); showError(error, 'Unable to open your saved projects. Reload this page and try again.'); });
+    void reload(preference.projectId, preference.scenarioId, preference.routeId, place?.tripProfileId).then(() => { if (place) showPlace(place); }).catch((error) => { setLoadFailed(true); showError(error, 'Unable to open your saved projects. Reload this page and try again.'); });
   }, []);
   // The Day and Trip Profile last viewed in each Scenario, and the direction last viewed on each Route, kept on this device (Decision 0081
   // item 6). A Scenario switch or a reload restores them instead of falling back to the first entry.
@@ -489,11 +491,10 @@ export function App({ service, tripService, blockingService, costingService, com
   const openPair = (pair: PairRequest) => openAnalysis((links) => links.open(projectId, pair));
   function showPlace(place: LinkPlace) {
     window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
-    setWorkspaceTripProfileId(place.tripProfileId);
     setActiveTab(place.tab);
   }
   function openPlace(place: LinkPlace) {
-    requestRouteNavigation(() => { void reload(place.projectId, place.scenarioId, place.routeId).then(() => showPlace(place)).catch(selectionFailed); });
+    requestRouteNavigation(() => { void reload(place.projectId, place.scenarioId, place.routeId, place.tripProfileId).then(() => showPlace(place)).catch(selectionFailed); });
   }
   const openPlaceRef = useRef(openPlace);
   openPlaceRef.current = openPlace;

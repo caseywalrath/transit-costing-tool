@@ -18,8 +18,8 @@ import type { PackedSide } from './packLinkSide';
 export interface LinkStore {
   links(): Promise<Map<string, CostingLink>>;
   published(id: string): Promise<PublishedLink | undefined>;
-  /** Writes both in one transaction. `link` gets the stored link, which may hold what the other application wrote. */
-  save(id: string, link: (current: CostingLink | undefined) => CostingLink, published: PublishedLink): Promise<void>;
+  /** Writes both in one transaction. `link` gets the stored link, which may hold what the other application wrote. When it gives none, nothing is written. */
+  save(id: string, link: (current: CostingLink | undefined) => CostingLink | undefined, published: PublishedLink): Promise<void>;
   /** Calls when the other application, or another tab, has written. */
   subscribe(listener: () => void): () => void;
 }
@@ -93,23 +93,28 @@ export class LinkService implements LinkCommands {
       const known = [...links].find(([, link]) => link.costing.id === projectId && same(link.existing, existing) && same(link.proposed, proposed));
       const id = known?.[0] ?? this.newId();
       const link: CostingLink = { version: LINK_VERSION, analysis: null, taken: null, ...known?.[1], costing: { id: project.id, name: project.name }, existing, proposed };
-      await this.publish(id, link);
+      await this.publish(id, link, true);
       return id;
     });
   }
 
   refresh(openScenarioId: EntityId | undefined): Promise<void> {
     return this.queue(async () => {
-      for (const [id, link] of await this.store.links()) {
-        const [project, existing, proposed, published] = await Promise.all([this.sources.getProject(link.costing.id), this.current(link.existing), this.current(link.proposed), this.store.published(id)]);
-        // A link that a project file brought to a browser without its Project: there is nothing to say, and nothing is lost.
-        if (!project && !published) continue;
-        const isOpen = SIDE_NAMES.some((name) => link[name]?.scenario.id === openScenarioId);
-        const moved = !published || SIDE_NAMES.some((name) => link[name] && Boolean(published[name]?.removed) !== !(project && { existing, proposed }[name]));
-        const renamed = (project && project.name !== link.costing.name) || (existing && rowStamp(existing) !== rowStamp(link.existing)) || (proposed && rowStamp(proposed) !== rowStamp(link.proposed));
-        if (isOpen || moved || renamed) await this.publish(id, link);
-      }
+      const errors: unknown[] = [];
+      // A pair that cannot be published does not keep the others from it.
+      for (const [id, link] of await this.store.links()) await this.refreshOne(id, link, openScenarioId).catch((error) => { errors.push(error); });
+      if (errors.length) throw errors[0];
     });
+  }
+
+  private async refreshOne(id: string, link: CostingLink, openScenarioId: EntityId | undefined): Promise<void> {
+    const [project, existing, proposed, published] = await Promise.all([this.sources.getProject(link.costing.id), this.current(link.existing), this.current(link.proposed), this.store.published(id)]);
+    // A link that a project file brought to a browser without its Project: there is nothing to say, and nothing is lost.
+    if (!project && !published) return;
+    const isOpen = SIDE_NAMES.some((name) => link[name]?.scenario.id === openScenarioId);
+    const moved = !published || SIDE_NAMES.some((name) => link[name] && Boolean(published[name]?.removed) !== !(project && { existing, proposed }[name]));
+    const renamed = (project && project.name !== link.costing.name) || (existing && rowStamp(existing) !== rowStamp(link.existing)) || (proposed && rowStamp(proposed) !== rowStamp(link.proposed));
+    if (isOpen || moved || renamed) await this.publish(id, link, false);
   }
 
   async pairsOf(tripProfileId: EntityId): Promise<LinkedPair[]> {
@@ -139,7 +144,7 @@ export class LinkService implements LinkCommands {
     };
   }
 
-  private async publish(id: string, link: CostingLink): Promise<void> {
+  private async publish(id: string, link: CostingLink, opens: boolean): Promise<void> {
     const before = await this.store.published(id);
     const project = await this.sources.getProject(link.costing.id);
     const sides = { existing: project ? await this.current(link.existing) : null, proposed: project ? await this.current(link.proposed) : null };
@@ -174,8 +179,12 @@ export class LinkService implements LinkCommands {
     };
     const stored = (await this.store.links()).get(id);
     if (before && stored && samePublication(before, published) && rowStamp({ costing: stored.costing, existing: stored.existing, proposed: stored.proposed }) === rowStamp(named)) return;
-    // The other application may have written its part since `link` was read.
-    await this.store.save(id, (now) => ({ ...link, ...now, ...named }), published);
+    // The other application may have written its part since `link` was read, or deleted the link with its project. Then only opening the
+    // pair makes a link again, and a new one.
+    await this.store.save(id, (now) => {
+      if (now) return { ...now, ...named };
+      return opens ? { version: LINK_VERSION, analysis: null, taken: null, ...named } : undefined;
+    }, published);
   }
 
   /** Both bases of both sides, and what they were costed with (Decision 0100 item 5). */
@@ -191,6 +200,10 @@ export class LinkService implements LinkCommands {
     const costs: Record<LinkBasis, Record<SideName, CostedFigures>> = { blocks: none(), estimate: none() };
     let cost: (LinkCost & { serviceDays: ServiceDayDefinition[] }) | null = null;
     for (const basis of LINK_BASES) {
+      if (basis === 'blocks' && !blocked.existing && !blocked.proposed) {
+        for (const name of SIDE_NAMES) if (sides[name]) costs.blocks[name] = { figures: null, gap: 'blocks' };
+        continue;
+      }
       const costed = await this.sources.costSides({
         baseline: requestOf(sides.existing, basis === 'blocks' ? blocked.existing : null), proposed: requestOf(sides.proposed, basis === 'blocks' ? blocked.proposed : null),
       });

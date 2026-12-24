@@ -389,8 +389,9 @@ describe('sides costed without comparing them (Decision 0100 item 5)', () => {
     await compare(service, { baseline: EXAMPLE.baseline, proposed: EXAMPLE.proposed, day: 'annual', rates: 'baseline', counts: 'baseline' });
     expect(spy.inputs).toHaveLength(2);
     const sides = await service.costSides(EXAMPLE);
-    // The comparison's own sides are used again, so nothing was costed twice.
-    expect(spy.inputs).toHaveLength(2);
+    // Read again and not taken from the comparison, since another tab may have saved. What was costed is the same.
+    expect(spy.inputs).toHaveLength(4);
+    expect(spy.inputs[3].assumptions).toEqual(spy.inputs[1].assumptions);
     expect(sides.proposed!.assumptions.enteredRate).toBe(sides.baseline!.assumptions.enteredRate);
     expect([costed(sides.baseline), costed(sides.proposed)]).toEqual(['ok', 'ok']);
   });

@@ -157,6 +157,9 @@ export function planStopScenarioCopy(input: { target: StopCopySide & { routeId: 
   };
   const filledStops = new Set<EntityId>();
   const usedCodes = new Set((set?.stops ?? []).map((stop) => codeKey(stop.stopCode)).filter(Boolean));
+  const stopById = new Map((set?.stops ?? []).map((stop) => [stop.id, stop] as const));
+  /** Run last: a stop that the Route has may get its stop ID on any pattern, and an empty segment of another one then uses that stop. */
+  const emptySegments: (() => void)[] = [];
 
   for (const pattern of patterns) {
     const points = sortedPoints(pattern);
@@ -186,7 +189,6 @@ export function planStopScenarioCopy(input: { target: StopCopySide & { routeId: 
     });
 
     // Stops between two timepoints.
-    const stopById = new Map((set?.stops ?? []).map((stop) => [stop.id, stop] as const));
     placementsBySegment(pattern, set?.placementsByPatternId[pattern.id] ?? []).forEach((segment, segmentIndex) => {
       const ranges = candidates.flatMap(({ source, at, count }) => {
         const [from, to] = [at[segmentIndex], at[segmentIndex + 1]];
@@ -206,6 +208,8 @@ export function planStopScenarioCopy(input: { target: StopCopySide & { routeId: 
           filledStops.add(stop.id);
           if (stopCode) usedCodes.add(codeKey(stopCode));
           plan.stops.push({ stopId: stop.id, ...(stopCode ? { stopCode } : {}), ...(location ? { location } : {}) });
+          const filled = identity({ ...stop, ...(stopCode ? { stopCode } : {}), ...location });
+          if (!known.has(filled)) known.set(filled, { stopId: stop.id });
         }
         return;
       }
@@ -218,17 +222,20 @@ export function planStopScenarioCopy(input: { target: StopCopySide & { routeId: 
         ? ranges.find((candidate) => candidate.source.hasStops && candidate.count === first.count && located(candidate)) ?? first
         : ranges.find((candidate) => candidate.places.length > 0 && located(candidate));
       if (!range) return;
-      const entries: CopiedPlacement[] = [];
-      for (const { values, timing } of range.places) {
-        const stop = stopOf(values);
-        // A stop stands once between two timepoints.
-        if (entries.some((entry) => entry.stopId === stop.stopId && entry.newStop === stop.newStop)) continue;
-        entries.push({ ...stop, timing });
-      }
-      entries.sort((left, right) => STOP_TIMING_RANK[left.timing] - STOP_TIMING_RANK[right.timing]);
-      if (entries.length) plan.segments.push({ patternId: pattern.id, segmentIndex, entries });
+      emptySegments.push(() => {
+        const entries: CopiedPlacement[] = [];
+        for (const { values, timing } of range.places) {
+          const stop = stopOf(values);
+          // A stop stands once between two timepoints.
+          if (entries.some((entry) => entry.stopId === stop.stopId && entry.newStop === stop.newStop)) continue;
+          entries.push({ ...stop, timing });
+        }
+        entries.sort((left, right) => STOP_TIMING_RANK[left.timing] - STOP_TIMING_RANK[right.timing]);
+        if (entries.length) plan.segments.push({ patternId: pattern.id, segmentIndex, entries });
+      });
     });
   }
+  for (const fill of emptySegments) fill();
   return plan;
 }
 

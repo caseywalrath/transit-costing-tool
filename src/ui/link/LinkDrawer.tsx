@@ -59,7 +59,7 @@ export function LinkDrawer({ pairs, pairId, onPair, onPlace, onOpen, onClose }: 
           const tab = PROBLEM_TAB[problem];
           return tab ? <button key={problem} type="button" className="link-warning" onClick={place(tab, name)}>{PROBLEMS[problem]}</button> : <span key={problem} className="link-warning">{PROBLEMS[problem]}</span>;
         })}</dd></div>)}
-        {published && <div><dt>Cost from</dt><dd>{basisOf(published, link.taken) === 'blocks' ? 'Blocks' : 'Estimate'}{unblocked && <button type="button" className="link-warning" onClick={place('blocking', unblocked)}>Not fully blocked</button>}</dd></div>}
+        {published && <div><dt>Cost from</dt><dd>{basisOf(link, published) === 'blocks' ? 'Blocks' : 'Estimate'}{unblocked && <button type="button" className="link-warning" onClick={place('blocking', unblocked)}>Not fully blocked</button>}</dd></div>}
       </dl>
       {sides.some((side) => side.rows.length > 0) && <table className="link-table">
         <thead>

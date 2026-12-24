@@ -150,4 +150,8 @@ test('a warning in the drawer, and an address from the other application, open t
   await page.goto('/#open=blocking&project=project&scenario=proposed&profile=proposed-profile');
   await expect(tab(page, 'Blocking')).toHaveAttribute('aria-current', 'page');
   await expect(page.getByRole('button', { name: 'Scenario: Frequent' })).toBeVisible();
+  // A trip profile that is gone meanwhile: the scenario opens with one that it has.
+  await page.goto('/#open=costing&project=project&scenario=existing&profile=gone');
+  await expect(page.getByRole('button', { name: 'Scenario: Today' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Trip profile: Default/ })).toBeVisible();
 });

@@ -23,16 +23,22 @@ export class IndexedDbLinkStore implements LinkStore {
     return publishedLinkOf(record);
   }
 
-  async save(id: string, link: (current: CostingLink | undefined) => CostingLink, published: PublishedLink): Promise<void> {
+  async save(id: string, link: (current: CostingLink | undefined) => CostingLink | undefined, published: PublishedLink): Promise<void> {
+    let isWritten = false;
     await this.run([LINKS, PUBLISHED], 'readwrite', (transaction) => {
       const links = transaction.objectStore(LINKS);
       const reading = links.get(id);
       // Read and written in one transaction, so that what the other application writes meanwhile is not lost.
-      reading.onsuccess = () => { links.put(link(costingLinkOf(reading.result)), id); };
-      transaction.objectStore(PUBLISHED).put(published, id);
+      reading.onsuccess = () => {
+        const next = link(costingLinkOf(reading.result));
+        if (!next) return;
+        links.put(next, id);
+        transaction.objectStore(PUBLISHED).put(published, id);
+        isWritten = true;
+      };
       return [] as const;
     });
-    this.channel?.postMessage(id);
+    if (isWritten) this.channel?.postMessage(id);
   }
 
   subscribe(listener: () => void): () => void {

@@ -217,6 +217,31 @@ describe('keeping a pair up to date', () => {
     expect(entry().link.costing).toEqual({ id: 'project', name: 'Test Transit' });
   });
 
+  it('does not bring back a link that is deleted while it is being published, until the pair is opened again', async () => {
+    const { service, store, records, id } = await published();
+    store.stored.get(id)!.link.analysis = { id: 'a1', name: 'Analysis' };
+    records.proposed.trips.splice(0, 1);
+    const [links, reading] = [store.links.bind(store), { calls: 0 }];
+    // The second reading of a refresh is the one right before it writes.
+    store.links = async () => { reading.calls += 1; if (reading.calls === 2) store.stored.delete(id); return links(); };
+    await service.refresh('proposed');
+    expect(store.stored.size).toBe(0);
+    const again = await service.open('project', PAIR);
+    expect(store.stored.get(again)!.link).toMatchObject({ analysis: null, taken: null });
+  });
+
+  it('publishes the other pairs when one cannot be published', async () => {
+    const { service, store, records, id } = await published();
+    const alone = await service.open('project', { existing: null, proposed: PAIR.proposed });
+    const before = store.stored.get(alone)!.published;
+    // A pattern without its timepoints' records cannot be written in a feed.
+    records.existing.nodes = [];
+    records.proposed.trips.splice(0, 1);
+    await expect(service.refresh('proposed')).rejects.toThrow();
+    expect([...store.stored.keys()]).toEqual([id, alone]);
+    expect(store.stored.get(alone)!.published).not.toEqual(before);
+  });
+
   it('lists the pairs of a Trip profile', async () => {
     const { service, id } = await published();
     expect((await service.pairsOf('existing-profile')).map((pair) => pair.id)).toEqual([id]);

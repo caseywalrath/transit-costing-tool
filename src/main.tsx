@@ -30,6 +30,9 @@ import { newId } from './domain/ids';
 import { IndexedDbLinkStore } from './persistence/linkStore';
 
 async function start() {
+  // The Transit Analysis Tool opens this application in the tab with this name (Decision 0100 item 3). Without it, a tab opened from here
+  // would open another one of these, which could only be read.
+  window.name = 'transit-costing-tool';
   // Only one tab at a time may write (Decision 0037). Decide whether this is that tab before the application starts,
   // so no write can run before the answer is known.
   const tabGuard = new TabGuard();

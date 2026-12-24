@@ -40,6 +40,13 @@ describe('the shared database', () => {
     expect(new Uint8Array((await store.published('one'))!.proposed!.feed!)).toEqual(new Uint8Array([1, 2]));
   });
 
+  it('writes nothing for a link that is no longer wanted', async () => {
+    const store = new IndexedDbLinkStore();
+    await store.save('one', (current) => current, PUBLISHED);
+    expect((await store.links()).size).toBe(0);
+    expect(await store.published('one')).toBeUndefined();
+  });
+
   it('reads a record of another version as absent', async () => {
     const other = await openAsTheOther();
     const transaction = other.transaction(['links', 'published'], 'readwrite');

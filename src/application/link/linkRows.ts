@@ -1,11 +1,14 @@
 // What the drawer says about a pair (Decision 0100 items 8 and 9): per Route, whether the Transit Analysis Tool has what this application
-// has, and what keeps something from being there. Pure. That application works the same out in `v3/src/costingLink.ts`.
+// has, and what keeps something from being there. Pure. That application works the same out in `v3/src/project/costingRecord.ts`.
 
-import { SIDE_NAMES, type CostingLink, type FigureGap, type LinkBasis, type LinkSide, type PublishedLink, type PublishedRoute, type PublishedSide, type RouteGap, type SideName, type TakenLink, type TakenRoute } from './linkRecord';
+import { SIDE_NAMES, type CostingLink, type FigureGap, type LinkBasis, type LinkSide, type PublishedLink, type PublishedRoute, type PublishedSide, type RouteGap, type SideName, type TakenRoute } from './linkRecord';
 
-/** The basis of both sides: the one that was chosen, if both have it. Otherwise Blocks where both are fully blocked, and else the estimate. */
-export function basisOf(published: PublishedLink, taken: TakenLink | null): LinkBasis {
-  const sides = SIDE_NAMES.flatMap((name) => published[name] ?? []);
+/**
+ * The basis of the link's sides: the one that was chosen, if both have it. Otherwise Blocks where both are fully blocked, and else the
+ * estimate. What is published can still have a side that is gone from the link.
+ */
+export function basisOf({ taken, ...link }: Pick<CostingLink, SideName | 'taken'>, published: PublishedLink): LinkBasis {
+  const sides = SIDE_NAMES.flatMap((name) => (link[name] && published[name]) || []);
   const blocks = sides.length > 0 && sides.every((side) => side.figures.blocks);
   if (!blocks) return 'estimate';
   return taken?.chosen ? taken.basis : 'blocks';
@@ -34,7 +37,7 @@ export interface LinkSideRows {
 }
 
 export function linkRows(link: CostingLink, published: PublishedLink): LinkSideRows[] {
-  const basis = basisOf(published, link.taken);
+  const basis = basisOf(link, published);
   return SIDE_NAMES.flatMap((name) => {
     const [side, own] = [link[name], published[name]];
     if (!side || !own) return [];
