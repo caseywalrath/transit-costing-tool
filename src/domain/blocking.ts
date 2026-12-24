@@ -191,7 +191,9 @@ function peakPullout(valid: BlockSummary[]): number | undefined {
   return peak;
 }
 export function summarizeBlockingScenario(scenario: BlockingScenario, blocks: BlockingBlock[], context: Omit<BlockingValidationContext, 'blockingScenario'>): BlockingSummary {
-  const blockSummaries = blocks.filter((block) => block.blockingScenarioId === scenario.id).map((block) => summarizeBlock(block, { ...context, blockingScenario: scenario }));
+  // One index for all blocks. A whole agency has thousands of blocks and a hundred thousand Trips, and each block would build its own.
+  const indexed = { ...context, trips: tripMap(context.trips), patterns: patternMap(context.patterns), blockingScenario: scenario };
+  const blockSummaries = blocks.filter((block) => block.blockingScenarioId === scenario.id).map((block) => summarizeBlock(block, indexed));
   const valid = blockSummaries.filter((summary) => summary.valid);
   const completeValid = valid.filter((summary) => summary.complete);
   const revenueHours = valid.reduce((sum, summary) => sum + summary.revenueHours, 0); const layoverHours = valid.reduce((sum, summary) => sum + summary.layoverHours, 0);

@@ -19,13 +19,21 @@ import { LocalStorageDataProtectionStore } from './persistence/localDataProtecti
 import { AnalysisHandoffStore } from './persistence/analysisHandoffStore';
 import { DexieRestorePoints } from './persistence/restorePointPersistence';
 import { RestorePointService } from './application/restorePointService';
-import { BLOCKING_COVERAGE, GTFS_IMPORT_COVERAGE, PLANNED_FREQUENCY_COVERAGE, ROUTE_DEFINITION_COVERAGE, TRIP_GENERATION_COVERAGE, withRestorePoints, type RestorePointLookup } from './application/restorePointCoverage';
+import { ANALYSIS_CHANGES_COVERAGE, BLOCKING_COVERAGE, GTFS_IMPORT_COVERAGE, PLANNED_FREQUENCY_COVERAGE, ROUTE_DEFINITION_COVERAGE, TRIP_GENERATION_COVERAGE, withRestorePoints, type RestorePointLookup } from './application/restorePointCoverage';
 import { GtfsImportService } from './application/gtfs/gtfsImportService';
 import { GtfsExportService } from './application/gtfsExport/gtfsExportService';
 import { CompareService } from './application/compare/compareService';
 import { createSaveStamp } from './application/compare/saveStamp';
+import { AnalysisChangesService, AnalysisChangesWriter } from './application/link/analysisChangesService';
+import { LinkService } from './application/link/linkService';
+import { createLinkEngine } from './application/link/linkWorkerClient';
+import { newId } from './domain/ids';
+import { IndexedDbLinkStore } from './persistence/linkStore';
 
 async function start() {
+  // The Transit Analysis Tool opens this application in the tab with this name (Decision 0100 item 3). Without it, a tab opened from here
+  // would open another one of these, which could only be read.
+  window.name = 'transit-costing-tool';
   // Only one tab at a time may write (Decision 0037). Decide whether this is that tab before the application starts,
   // so no write can run before the answer is known.
   const tabGuard = new TabGuard();
@@ -131,6 +139,21 @@ async function start() {
   const gtfsImport = withRestorePoints(new GtfsImportService(repository, routeDefinitionCore, saveStatus), GTFS_IMPORT_COVERAGE, restorePoints, restorePoints, saveStatus, restoreLookup);
   // What the Transit Analysis Tool leaves in this browser for this application (Decision 0098).
   const analysisHandoffs = new AnalysisHandoffStore();
+  // The pairs shared with the Transit Analysis Tool (Decision 0100). It reads the stored records and writes only the shared database. Its
+  // costs come from the Compare tab's own service, so both say the same.
+  const linkStore = new IndexedDbLinkStore();
+  const analysisLinks = new LinkService(linkStore, {
+    getProject: (id) => repository.db.projects.get(id),
+    getScenario: (id) => repository.db.scenarios.get(id),
+    getTripProfile: (id) => repository.getTripProfile(id),
+    getScenarioRecords: (id) => repository.getScenarioRecords(id),
+    isBlockingScenarioComplete: (scenarioId, blockingScenarioId) => costing.isBlockingScenarioComplete(scenarioId, blockingScenarioId),
+    costSides: (request) => compareCore.costSides(request),
+  }, createLinkEngine, newId);
+  window.addEventListener('pagehide', (event) => { if (!event.persisted) analysisLinks.dispose(); });
+  // What was changed there and sent back (Decision 0102). The covered command is the write alone.
+  const analysisChanges = new AnalysisChangesService(linkStore, (id) => repository.getScenarioRecords(id),
+    withRestorePoints(new AnalysisChangesWriter(repository), ANALYSIS_CHANGES_COVERAGE, restorePoints, restorePoints, saveStatus, restoreLookup), (id) => analysisLinks.republish(id));
   // The GTFS export service (Decision 0090). It writes only the Scenario's remembered export settings, so it takes no restore point.
   const gtfsExport = new GtfsExportService(repository, saveStatus);
   const restoreService = new RestorePointService(restorePoints, restorePoints, {
@@ -141,7 +164,7 @@ async function start() {
     projectExists: async (id) => Boolean(await repository.db.projects.get(id)),
   }, saveStatus, () => routeDefinitionCore.forgetCopyUndos());
 
-  createRoot(document.getElementById('root')!).render(<React.StrictMode><App service={routeDefinition} tripService={tripGeneration} blockingService={blocking} costingService={costing} compareService={compare} plannedFrequencyService={plannedFrequencies} gtfsImportService={gtfsImport} analysisHandoffs={analysisHandoffs} gtfsExportService={gtfsExport} session={tabGuard} restorePoints={restoreService} /></React.StrictMode>);
+  createRoot(document.getElementById('root')!).render(<React.StrictMode><App service={routeDefinition} tripService={tripGeneration} blockingService={blocking} costingService={costing} compareService={compare} plannedFrequencyService={plannedFrequencies} gtfsImportService={gtfsImport} analysisHandoffs={analysisHandoffs} analysisLinks={analysisLinks} analysisChanges={analysisChanges} gtfsExportService={gtfsExport} session={tabGuard} restorePoints={restoreService} /></React.StrictMode>);
 }
 
 void start();

@@ -185,7 +185,7 @@ export interface AddRoutesReport {
  * days by kind, and each feed day gets the Scenario's day of that kind. Custom days have no Scenario day to take their trips, so they are
  * not imported and are listed. The Scenario's service days and counts do not change. The Scenario gains one import note.
  */
-function addFeedRoutes(
+export function addFeedRoutes(
   current: ScenarioRecords,
   tripProfileId: string,
   blockingScenarioId: string | undefined,

@@ -14,9 +14,9 @@ import { messages, userMessage } from '../shared/messages';
 import { SegmentedControl } from '../shared/SegmentedControl';
 import { WorkSurface } from '../shared/surfaces';
 import { StopLocationImportDialog, type StopLocationImportReview } from './StopLocationImportDialog';
-import { DeleteStopsDialog, MergeStopsDialog, SplitAllStopsDialog, SplitStopDialog, type DirectionChoice, type StopUseRow } from './routeStopDialogs';
+import { CopyScenarioStopsDialog, DeleteStopsDialog, MergeStopsDialog, SplitAllStopsDialog, SplitStopDialog, type DirectionChoice, type StopUseRow } from './routeStopDialogs';
 
-export type RouteStopsService = Pick<RouteDefinitionApplication, 'getRouteStopSet' | 'saveRouteStopRecords' | 'splitRouteStop' | 'splitSharedRouteStops' | 'deleteRouteStops' | 'mergeRouteStops'>;
+export type RouteStopsService = Pick<RouteDefinitionApplication, 'getRouteStopSet' | 'saveRouteStopRecords' | 'splitRouteStop' | 'splitSharedRouteStops' | 'deleteRouteStops' | 'mergeRouteStops' | 'previewStopScenarioCopies' | 'applyStopScenarioCopy'>;
 /** The workspace's handle on the section, for its navigation guard (Save or Discard before leaving). */
 export interface RouteStopsHandle { save: () => Promise<boolean>; discard: () => void }
 
@@ -49,7 +49,7 @@ function editedStop(stop: RouteStop, texts: Record<string, string>): RouteStop {
 }
 const sameStop = (left: RouteStop, right: RouteStop) => left.name === right.name && (left.stopCode ?? '') === (right.stopCode ?? '') && sameLocation(left, right);
 
-type Dialog = { kind: 'split'; stopId: string } | { kind: 'splitAll' } | { kind: 'delete'; stopIds: string[] } | { kind: 'merge'; stopIds: string[] };
+type Dialog = { kind: 'split'; stopId: string } | { kind: 'splitAll' } | { kind: 'copyScenario' } | { kind: 'delete'; stopIds: string[] } | { kind: 'merge'; stopIds: string[] };
 
 /**
  * Decision 0087. The stop records of the Route, with the directions that use each one. Fields are edited in place and saved together; split,
@@ -192,13 +192,14 @@ export const RouteStopsSurface = forwardRef<RouteStopsHandle, { service: RouteSt
 
   return <WorkSurface title="Stops" count={stops.length} className="route-stops" ariaLabel="Route stops" collapse={{ open: isOpen, onToggle: toggle, id: 'route-stops-body' }}
     actions={isOpen ? <MenuButton label="Actions" menuLabel="Route stop actions" disabled={readOnly || !loaded} groups={[{ items: [
+      { id: 'copy-scenario-stops', label: 'Copy stops from another scenario…', disabled: Boolean(structuralBlock), title: structuralBlock, onSelect: () => setDialog({ kind: 'copyScenario' }) },
       { id: 'import-route-stop-locations', label: 'Import stop locations…', onSelect: () => fileInput.current?.click() },
     ] }, { items: [
       { id: 'split-all-stops', label: 'Split all shared stops…', disabled: Boolean(structuralBlock) || sharedStops.length === 0, title: structuralBlock ?? (sharedStops.length === 0 ? 'No stop is used by more than one direction' : undefined), onSelect: () => setDialog({ kind: 'splitAll' }) },
     ] }]} /> : undefined}
     footer={dirty ? <SaveBar message={`${plural(count, 'unsaved change')} in Stops`} saveLabel="Save stops" busy={busy} onSave={() => void save()} onDiscard={discard} /> : undefined}>
     {!loaded && !error && <p role="status">Loading stops…</p>}
-    {loaded && stops.length === 0 && <p className="route-stops__empty">No stops. Add stops to a pattern with Stops… in its Pattern actions.</p>}
+    {loaded && stops.length === 0 && <p className="route-stops__empty">No stops. Add stops to a pattern with Stops… in its Pattern actions, or <button type="button" disabled={readOnly || Boolean(structuralBlock)} title={structuralBlock} onClick={() => setDialog({ kind: 'copyScenario' })}>Copy from another scenario…</button></p>}
     {loaded && stops.length > 0 && <>
       {drawerOpen && <p className="route-stops__note" role="status">The Stops drawer is open. Close it to edit stops here.</p>}
       <div className="route-stops__filters">
@@ -240,6 +241,9 @@ export const RouteStopsSurface = forwardRef<RouteStopsHandle, { service: RouteSt
     <input ref={fileInput} className="visually-hidden" tabIndex={-1} type="file" accept=".csv,text/csv" aria-label="Route stop location CSV file" onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void readImportFile(file).catch((reason) => setError(userFacingError(reason, 'The file could not be read.'))); }} />
     {importReview && <StopLocationImportDialog review={importReview} scope="route" onApply={applyImport} onClose={() => setImportReview(undefined)} />}
     {dialogStop && <SplitStopDialog stop={dialogStop} directions={choicesFor(dialogStop.id)} onClose={() => setDialog(undefined)} onConfirm={(directionId, newStop) => run((baseUpdatedAt) => service.splitRouteStop({ routeId: aggregate.route.id, stopId: dialogStop.id, directionId, newStop, baseUpdatedAt }), 'The stop could not be split.')} />}
+    {dialog?.kind === 'copyScenario' && <CopyScenarioStopsDialog load={() => service.previewStopScenarioCopies(aggregate.route.id)} onClose={() => setDialog(undefined)} onConfirm={async (preview) => {
+      try { accept(await service.applyStopScenarioCopy(preview)); setDialog(undefined); return undefined; } catch (reason) { return refusal(reason, 'The stops could not be copied.'); }
+    }} />}
     {dialog?.kind === 'splitAll' && <SplitAllStopsDialog directions={directions.map((direction) => ({ id: direction.id, name: direction.name }))} stops={sharedStops} onClose={() => setDialog(undefined)} onConfirm={(input) => run((baseUpdatedAt) => service.splitSharedRouteStops({ routeId: aggregate.route.id, ...input, baseUpdatedAt }), 'The stops could not be split.')} />}
     {dialog?.kind === 'delete' && <DeleteStopsDialog rows={rowsOf(dialog.stopIds)} onClose={() => setDialog(undefined)} onConfirm={() => run((baseUpdatedAt) => service.deleteRouteStops({ routeId: aggregate.route.id, stopIds: dialog.stopIds, baseUpdatedAt }), 'The stops could not be deleted.')} />}
     {dialog?.kind === 'merge' && <MergeStopsDialog rows={rowsOf(dialog.stopIds)} onClose={() => setDialog(undefined)} onConfirm={(keepStopId) => run((baseUpdatedAt) => service.mergeRouteStops({ routeId: aggregate.route.id, keepStopId, mergeStopIds: dialog.stopIds.filter((id) => id !== keepStopId), baseUpdatedAt }), 'The stops could not be merged.')} />}

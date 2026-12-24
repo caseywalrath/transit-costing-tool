@@ -18,20 +18,20 @@ async function shot(page: Page, name: string): Promise<void> {
   await page.screenshot({ path: `${SHOTS_DIR}/${name}.png` });
 }
 
-interface Sent { id: string; name?: string; annualDays?: Record<string, number>; feed?: number[] }
+interface Sent { id: string; name?: string; annualDays?: Record<string, number>; feed?: number[]; link?: Record<string, unknown> }
 
 /** Stores a handoff from a page of the same address that is not this application, as the other application does. */
-async function send(page: Page, { id, name = 'Colfax study', annualDays = { weekday: 255, saturday: 52, sunday: 58 }, feed = [...readFileSync(MINI_FEED)] }: Sent) {
+async function send(page: Page, { id, name = 'Colfax study', annualDays = { weekday: 255, saturday: 52, sunday: 58 }, feed = [...readFileSync(MINI_FEED)], link = {} }: Sent) {
   await page.evaluate((sent) => new Promise<void>((resolve, reject) => {
     const request = indexedDB.open('mat3:costing', 1);
     request.onupgradeneeded = () => request.result.createObjectStore('sent');
     request.onerror = () => reject(request.error);
     request.onsuccess = () => {
       const transaction = request.result.transaction('sent', 'readwrite');
-      transaction.objectStore('sent').put({ version: 1, name: sent.name, feed: new Uint8Array(sent.feed).buffer, annualDays: sent.annualDays }, sent.id);
+      transaction.objectStore('sent').put({ version: 1, name: sent.name, feed: new Uint8Array(sent.feed).buffer, annualDays: sent.annualDays, ...sent.link }, sent.id);
       transaction.oncomplete = () => { request.result.close(); resolve(); };
     };
-  }), { id, name, annualDays, feed });
+  }), { id, name, annualDays, feed, link });
 }
 
 /** The ids that are still stored. */
@@ -76,6 +76,22 @@ test('sent Routes open at the review, and one press imports them as a Project wi
   expect(new URL(page.url()).hash).toBe('');
   expect(await stored(page)).toEqual([]);
   await shot(page, 'handoff-imported');
+});
+
+test('the new Project is linked with the project that sent it, and knows which Route is which there', async ({ page }) => {
+  await openWith(page, { id: 'a1', link: { analysis: { id: 'study', name: 'Colfax study' }, routes: [{ id: 'B1', from: 'drawn-1', mark: 'm1', number: 'B1', name: 'Main St' }, { id: 'gone', from: 'drawn-2', mark: 'm2', number: '', name: '' }] } });
+  await importButton(page).click();
+  await page.getByRole('button', { name: 'Analysis link', exact: true }).click();
+  await expect(page.getByRole('complementary', { name: 'Analysis link' })).toContainText('Scenario 1');
+  const [link] = await page.evaluate(() => new Promise<Array<Record<string, any>>>((resolve) => {
+    const request = indexedDB.open('mat3:link', 1);
+    request.onsuccess = () => {
+      const links = request.result.transaction('links').objectStore('links').getAll();
+      links.onsuccess = () => { request.result.close(); resolve(links.result); };
+    };
+  }));
+  expect(link).toMatchObject({ analysis: { id: 'study' }, costing: { name: 'Colfax study' }, existing: null, taken: null });
+  expect(link.applied).toEqual([{ route: expect.any(String), from: 'drawn-1', mark: 'm1', stops: {} }]);
 });
 
 test('a reload brings the dialog back, and Cancel lets go of what was sent', async ({ page }) => {

@@ -1,5 +1,7 @@
+import { normalizePatternLine, remapPatternLine } from './patternLines';
 import type {
   EntityId,
+  PatternLine,
   PatternPoint,
   PatternStopPlacement,
   Route,
@@ -219,9 +221,10 @@ export function validateRouteStopSet(set: RouteStopSet, patterns: readonly Route
 }
 
 /**
- * Section 4.5. Returns the input array itself when nothing changed. A set left with no stops, timepoint stop IDs, timepoint locations or timepoint stop names is dropped, and so is
- * a set whose Route is missing. Timepoint stop IDs of a missing pattern or point are dropped (Decision 0080). Timepoint locations and stop
- * names follow the same rule (Decisions 0085 and 0092 item 2).
+ * Section 4.5. Returns the input array itself when nothing changed. A set left with no stops, timepoint stop IDs, timepoint locations, timepoint
+ * stop names or lines is dropped, and so is a set whose Route is missing. Timepoint stop IDs of a missing pattern or point are dropped
+ * (Decision 0080). Timepoint locations and stop names follow the same rule (Decisions 0085 and 0092 item 2). The line of a segment that the
+ * pattern no longer has is dropped (Decision 0101).
  */
 export function pruneRouteStopSets(sets: RouteStopSet[], owners: { routes: readonly Route[]; patterns: readonly RoutePattern[] }): RouteStopSet[] {
   const routeIds = new Set(owners.routes.map((route) => route.id));
@@ -273,10 +276,20 @@ export function pruneRouteStopSets(sets: RouteStopSet[], owners: { routes: reado
       timepointStopNamesByPatternId[patternId] = normalized;
     }
     const hasNames = Object.keys(timepointStopNamesByPatternId).length > 0;
-    if (stops.length === 0 && !hasCodes && !hasLocations && !hasNames) { changed = true; continue; }
-    if (!placementsChanged && !codesChanged && !locationsChanged && !namesChanged && stops.length === set.stops.length) { next.push(set); continue; }
+    let linesChanged = false;
+    const linesByPatternId: Record<EntityId, PatternLine> = {};
+    for (const [patternId, line] of Object.entries(set.linesByPatternId ?? {})) {
+      const pattern = patternById.get(patternId);
+      const normalized = pattern && pattern.routeId === set.routeId ? normalizePatternLine(pattern, line) : {};
+      if (Object.keys(normalized).length !== Object.keys(line).length) linesChanged = true;
+      if (Object.keys(normalized).length > 0) linesByPatternId[patternId] = normalized;
+      else linesChanged = true;
+    }
+    const hasLines = Object.keys(linesByPatternId).length > 0;
+    if (stops.length === 0 && !hasCodes && !hasLocations && !hasNames && !hasLines) { changed = true; continue; }
+    if (!placementsChanged && !codesChanged && !locationsChanged && !namesChanged && !linesChanged && stops.length === set.stops.length) { next.push(set); continue; }
     changed = true;
-    const { timepointStopCodesByPatternId: _previousCodes, timepointLocationsByPatternId: _previousLocations, timepointStopNamesByPatternId: _previousNames, ...rest } = set;
+    const { timepointStopCodesByPatternId: _previousCodes, timepointLocationsByPatternId: _previousLocations, timepointStopNamesByPatternId: _previousNames, linesByPatternId: _previousLines, ...rest } = set;
     next.push({
       ...rest,
       stops,
@@ -284,6 +297,7 @@ export function pruneRouteStopSets(sets: RouteStopSet[], owners: { routes: reado
       ...(hasCodes ? { timepointStopCodesByPatternId } : {}),
       ...(hasLocations ? { timepointLocationsByPatternId } : {}),
       ...(hasNames ? { timepointStopNamesByPatternId } : {}),
+      ...(hasLines ? { linesByPatternId } : {}),
     });
   }
   return changed ? next : sets;
@@ -464,7 +478,14 @@ export function remapRouteStopSet(
     }
     if (Object.keys(mapped).length > 0) timepointStopNamesByPatternId[targetPatternId] = mapped;
   }
-  const { timepointStopCodesByPatternId: _sourceCodes, timepointLocationsByPatternId: _sourceLocations, timepointStopNamesByPatternId: _sourceNames, ...rest } = set;
+  // Decision 0101: a line follows its pattern and the two points of its segment.
+  const linesByPatternId: Record<EntityId, PatternLine> = {};
+  for (const [patternId, line] of Object.entries(set.linesByPatternId ?? {})) {
+    const targetPatternId = target.patternIds.get(patternId);
+    const mapped = targetPatternId === undefined ? {} : remapPatternLine(line, target.pointIds);
+    if (targetPatternId !== undefined && Object.keys(mapped).length > 0) linesByPatternId[targetPatternId] = mapped;
+  }
+  const { timepointStopCodesByPatternId: _sourceCodes, timepointLocationsByPatternId: _sourceLocations, timepointStopNamesByPatternId: _sourceNames, linesByPatternId: _sourceLines, ...rest } = set;
   return {
     ...rest,
     id: target.id,
@@ -474,6 +495,7 @@ export function remapRouteStopSet(
     ...(Object.keys(timepointStopCodesByPatternId).length ? { timepointStopCodesByPatternId } : {}),
     ...(Object.keys(timepointLocationsByPatternId).length ? { timepointLocationsByPatternId } : {}),
     ...(Object.keys(timepointStopNamesByPatternId).length ? { timepointStopNamesByPatternId } : {}),
+    ...(Object.keys(linesByPatternId).length ? { linesByPatternId } : {}),
     stops: set.stops.map((stop): RouteStop => ({ ...stop })),
     createdAt: now,
     updatedAt: now,

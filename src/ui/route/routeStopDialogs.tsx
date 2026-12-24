@@ -1,6 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import type { StopScenarioCopyPreview } from '../../application/routeDefinitionService';
 import type { RouteStopFields } from '../../domain/routeStopManagement';
+import { isEmptyStopCopy } from '../../domain/stopScenarioCopy';
 import type { RouteStop } from '../../domain/types';
+import { userFacingError } from '../errorMessages';
 import { ModalDialog } from '../ModalDialog';
 
 const plural = (count: number, singular: string) => `${count} ${singular}${count === 1 ? '' : 's'}`;
@@ -51,6 +54,43 @@ export function SplitStopDialog({ stop, directions, onConfirm, onClose }: { stop
     {notNumbers && <p className="field-error">Enter latitude, longitude, and speed as numbers.</p>}
     {error && <p className="field-error" role="alert">{error}</p>}
     <div className="dialog-actions"><button type="button" autoFocus onClick={onClose} disabled={busy}>Cancel</button><button type="button" className="primary" disabled={busy || !name.trim() || notNumbers || !direction} onClick={() => void confirm()}>{busy ? 'Splitting…' : `Split for ${direction?.name ?? 'direction'}`}</button></div>
+  </ModalDialog>;
+}
+
+/**
+ * Decision 0099. Fills this Route's missing stops, stop IDs, stop names and locations from another Scenario of the Project. The Scenario that
+ * fills the most is offered first.
+ */
+export function CopyScenarioStopsDialog({ load, onConfirm, onClose }: { load: () => Promise<StopScenarioCopyPreview[]>; onConfirm: (preview: StopScenarioCopyPreview) => Promise<string | undefined>; onClose: () => void }) {
+  const [previews, setPreviews] = useState<StopScenarioCopyPreview[]>();
+  const [sourceId, setSourceId] = useState('');
+  const [loadError, setLoadError] = useState('');
+  const loader = useRef(load);
+  useEffect(() => {
+    let current = true;
+    loader.current().then((next) => { if (current) { setPreviews(next); setSourceId(next[0]?.sourceScenarioId ?? ''); } }, (reason) => { if (current) setLoadError(userFacingError(reason, 'The other scenarios could not be read.')); });
+    return () => { current = false; };
+  }, []);
+  const preview = previews?.find((candidate) => candidate.sourceScenarioId === sourceId);
+  const { busy, error, confirm } = useConfirm(() => onConfirm(preview!));
+  const changed = preview?.patterns.filter((pattern) => pattern.stopCount || pattern.locationCount) ?? [];
+  const unmatched = preview?.patterns.filter((pattern) => pattern.unmatched.length) ?? [];
+  const canCopy = preview !== undefined && !isEmptyStopCopy(preview.plan);
+  return <ModalDialog labelledBy="copy-scenario-stops-title" className="confirm-dialog route-stop-dialog" onClose={onClose} busy={busy}>
+    <h2 id="copy-scenario-stops-title">Copy stops from another scenario</h2>
+    {!previews && !loadError && <p role="status">Loading scenarios…</p>}
+    {previews?.length === 0 && <p>This project has no other scenario.</p>}
+    {preview && <>
+      <label className="dialog-field">Scenario<select value={sourceId} disabled={busy} onChange={(event) => setSourceId(event.target.value)}>{previews!.map((candidate) => <option key={candidate.sourceScenarioId} value={candidate.sourceScenarioId}>{candidate.sourceScenarioName}</option>)}</select></label>
+      {!canCopy && <p>Nothing to copy from this scenario.</p>}
+      {changed.length > 0 && <div className="preview-times"><table aria-label="Patterns that change">
+        <thead><tr><th scope="col">Pattern</th><th scope="col">Stops added</th><th scope="col">Timepoints located</th></tr></thead>
+        <tbody>{changed.map((pattern) => <tr key={pattern.patternId}><td>{pattern.name}</td><td>{pattern.stopCount || '—'}</td><td>{pattern.locationCount || '—'}</td></tr>)}</tbody>
+      </table></div>}
+      {canCopy && unmatched.length > 0 && <div className="segment-runtime-skips"><p><strong>Not found there</strong></p><ul className="recalculation-candidates">{unmatched.map((pattern) => <li key={pattern.patternId}>{pattern.name}: {pattern.unmatched.join(', ')}</li>)}</ul></div>}
+    </>}
+    {(loadError || error) && <p className="field-error" role="alert">{loadError || error}</p>}
+    <div className="dialog-actions"><button type="button" autoFocus onClick={onClose} disabled={busy}>Cancel</button><button type="button" className="primary" disabled={busy || !canCopy} onClick={() => void confirm()}>{busy ? 'Copying…' : 'Copy stops'}</button></div>
   </ModalDialog>;
 }
 

@@ -10,7 +10,7 @@ import { miniInput, MINI_SETTINGS } from '../../domain/gtfsExport/miniScenarioFi
 import { projectFromFeed } from '../../domain/gtfs/scenarioFromFeed';
 import { snapshotForScenario, type ScenarioRecords } from '../../domain/project';
 import { serviceDayAbbreviation } from '../../domain/serviceDays';
-import type { Route, RouteStopSet } from '../../domain/types';
+import type { PatternLine, Route, RoutePattern, RouteStopSet } from '../../domain/types';
 import { asSnapshot, goldenRaw } from '../../testSupport/goldenBackup';
 import { buildFeed, type GtfsExportRequest } from './gtfsExportBuild';
 
@@ -188,8 +188,24 @@ describe('GTFS export read-back: the mini Scenario (Decision 0090; plan E-D2)', 
     // Hand-worked (tests/fixtures/gtfs-export/README.md): one block of two Trips; the 06:30 Trip is unblocked.
     expect(blockCountsOf(factsOf(result.imported, (route) => route.gtfsRouteId ?? '').blocks)).toEqual({ WKD: 1 });
     expectSameSchedule(records, 'profile-base', 'blocking-base', result.imported);
+
+    // Decision 0101: a pattern's own line comes back as its line. The other pattern comes back with the straight one that was written for it.
+    const line: PatternLine = { 'pp-ac-alpha': { toPatternPointId: 'pp-ac-bravo', line: [[-105, 39.7], [-105.001, 39.7], [-105.001, 39.718], [-105, 39.718]] } };
+    const lined = await roundTrip({ ...records, routeStopSets: [{ ...records.routeStopSets![0], linesByPatternId: { 'pattern-ac': line } }] }, request);
+    const linesOf = (name: string) => {
+      const pattern = lined.imported.patterns.find((candidate) => candidate.points.length === 3 && nameOfFirst(lined.imported, candidate) === name)!;
+      return Object.values(lined.imported.routeStopSets![0].linesByPatternId![pattern.id]).map((segment) => segment.line);
+    };
+    expect(linesOf('Alpha')).toEqual([line['pp-ac-alpha'].line, [[-105, 39.718], [-105, 39.745]]]);
+    expect(linesOf('Charlie')).toEqual([[[-105, 39.745], [-105.0001, 39.7181]], [[-105.0001, 39.7181], [-105, 39.7]]]);
   });
 });
+
+/** The Node that a pattern starts at. */
+function nameOfFirst(records: ScenarioRecords, pattern: RoutePattern): string | undefined {
+  const [first] = [...pattern.points].sort((left, right) => left.sequence - right.sequence);
+  return records.nodes.find((node) => node.id === first.nodeId)?.name;
+}
 
 describe('GTFS export read-back: the Federal BRT golden Scenario (Decision 0090; plan E-D2)', () => {
   /**

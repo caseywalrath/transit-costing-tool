@@ -33,7 +33,16 @@ import { RouteWorkspace } from './route/RouteWorkspace';
 import { GtfsImportDialog, type GtfsImportCommands, type GtfsImportOutcome, type ImportLevel } from './gtfs/GtfsImportDialog';
 import { importedNoticeText } from './gtfs/gtfsImportReviewModel';
 import { useAnalysisHandoff } from './gtfs/useAnalysisHandoff';
-import type { AnalysisHandoff, AnalysisHandoffs } from '../application/gtfs/analysisHandoff';
+import { handedProjectOf, type AnalysisHandoff, type AnalysisHandoffs } from '../application/gtfs/analysisHandoff';
+import type { AnalysisChangesCommands } from '../application/link/analysisChangesService';
+import { AnalysisChangesDialog } from './link/AnalysisChangesDialog';
+import { useAnalysisChanges } from './link/useAnalysisChanges';
+import { LinkDrawer } from './link/LinkDrawer';
+import { openInAnalysis } from './link/openAnalysis';
+import { useAnalysisLinks } from './link/useAnalysisLinks';
+import { placeOf, type LinkPlace } from '../application/link/linkAddress';
+import type { LinkCommands, PairRequest } from '../application/link/linkService';
+import { LinkIcon } from './shared/icons';
 import { GtfsExportDialog, type GtfsExportDraft } from './gtfsExport/GtfsExportDialog';
 import { exportedNoticeText } from './gtfsExport/gtfsExportModel';
 import type { GtfsExportCommands, GtfsExportDone } from '../application/gtfsExport/gtfsExportService';
@@ -42,7 +51,7 @@ import { headerStatus, routeOptionLabel } from './shell/headerStatus';
 import { ContextField } from './shared/ContextField';
 import { SegmentedControl } from './shared/SegmentedControl';import { TripsOrSideBySide, useSideBySideWidth, type SideBySideControl } from './trips/SideBySideTrips';
 
-export type Props = { service: RouteDefinitionApplication; tripService: TripGenerationApplication; blockingService: BlockingCommands & BlockingQueries; costingService: CostingCommands & CostingQueries; /** The comparison service (Decision 0091). Without it the Compare tab is off. */ compareService?: CompareApplication; plannedFrequencyService: PlannedFrequencyService; /** The GTFS import service (Decision 0089). Without it the three "from GTFS feed" menu entries are off. */ gtfsImportService?: GtfsImportCommands; /** Routes sent by the Transit Analysis Tool (Decision 0098). Without it an address with a handoff opens the application alone. */ analysisHandoffs?: AnalysisHandoffs; /** The GTFS export service (Decision 0090). Without it the two "Export as GTFS feed" menu entries are off. */ gtfsExportService?: GtfsExportCommands; session?: SessionStatusQueries; restorePoints?: import('../application/restorePointService').RestorePointCommands & import('../application/restorePointService').RestorePointQueries };
+export type Props = { service: RouteDefinitionApplication; tripService: TripGenerationApplication; blockingService: BlockingCommands & BlockingQueries; costingService: CostingCommands & CostingQueries; /** The comparison service (Decision 0091). Without it the Compare tab is off. */ compareService?: CompareApplication; plannedFrequencyService: PlannedFrequencyService; /** The GTFS import service (Decision 0089). Without it the three "from GTFS feed" menu entries are off. */ gtfsImportService?: GtfsImportCommands; /** Routes sent by the Transit Analysis Tool (Decision 0098). Without it an address with a handoff opens the application alone. */ analysisHandoffs?: AnalysisHandoffs; /** The pairs shared with the Transit Analysis Tool (Decision 0100). Without it nothing opens there. */ analysisLinks?: LinkCommands; /** What was changed there and sent (Decision 0102). */ analysisChanges?: AnalysisChangesCommands; /** The GTFS export service (Decision 0090). Without it the two "Export as GTFS feed" menu entries are off. */ gtfsExportService?: GtfsExportCommands; session?: SessionStatusQueries; restorePoints?: import('../application/restorePointService').RestorePointCommands & import('../application/restorePointService').RestorePointQueries };
 /** `undoId` (Decision 0081): the restore point the notice's Undo button restores. `detail` is one more line under the text; `action` is one more button, after Undo. */
 export type Notice = { kind: 'error' | 'success' | 'info'; text: string; undoId?: string; detail?: string; action?: { label: string; onSelect: () => void } } | undefined;
 export type ActiveTab = 'route' | 'trips' | 'blocking' | 'costing' | 'compare';
@@ -62,7 +71,7 @@ export function saveSelectionPreference(preference: SelectionPreference) {
 
 export function formatBackupTime(iso: string) { return new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }); }
 
-export function App({ service, tripService, blockingService, costingService, compareService, plannedFrequencyService, gtfsImportService, analysisHandoffs, gtfsExportService, session, restorePoints }: Props) {
+export function App({ service, tripService, blockingService, costingService, compareService, plannedFrequencyService, gtfsImportService, analysisHandoffs, analysisLinks, analysisChanges, gtfsExportService, session, restorePoints }: Props) {
   const [projects, setProjects] = useState<Project[]>([]);
   const [projectId, setProjectId] = useState('');
   const [scenarioId, setScenarioId] = useState('');
@@ -106,7 +115,8 @@ export function App({ service, tripService, blockingService, costingService, com
   const findings = useMemo(() => aggregate ? service.validate(aggregate) : [], [aggregate, service]);
   const selectedPattern = aggregate?.patterns.find((pattern) => pattern.id === selectedPatternId);
 
-  async function reload(projectToLoad = projectId, scenarioToLoad = scenarioId, routeToLoad = routeId) {
+  /** `profileToOpen` is taken only when the Scenario has it. */
+  async function reload(projectToLoad = projectId, scenarioToLoad = scenarioId, routeToLoad = routeId, profileToOpen?: string) {
     const workspace = await service.loadWorkspace(projectToLoad, scenarioToLoad, routeToLoad);
     setLoadFailed(false);
     const nextProjects = workspace.projects; setProjects(nextProjects);
@@ -122,9 +132,10 @@ export function App({ service, tripService, blockingService, costingService, com
     // exists the first time this Scenario opens in this page, say which one is open instead.
     const rememberedProfileId = workingContext.current.scenarios[scenario.id]?.tripProfileId;
     const rememberedProfile = tripProfiles.find((profile) => profile.id === rememberedProfileId);
-    if (rememberedProfileId && !rememberedProfile && tripProfiles[0] && !openedScenarios.current.has(scenario.id)) setNotice({ kind: 'info', text: `The trip profile open last time is no longer in this scenario. ${tripProfiles[0].name} is open.` });
+    const askedProfile = tripProfiles.find((profile) => profile.id === profileToOpen);
+    if (rememberedProfileId && !rememberedProfile && !askedProfile && tripProfiles[0] && !openedScenarios.current.has(scenario.id)) setNotice({ kind: 'info', text: `The trip profile open last time is no longer in this scenario. ${tripProfiles[0].name} is open.` });
     openedScenarios.current.add(scenario.id);
-    setWorkspaceTripProfileId((current) => current && tripProfiles.some((profile) => profile.id === current) ? current : rememberedProfile?.id ?? tripProfiles[0]?.id ?? '');
+    setWorkspaceTripProfileId((current) => askedProfile?.id ?? (current && tripProfiles.some((profile) => profile.id === current) ? current : rememberedProfile?.id ?? tripProfiles[0]?.id ?? ''));
     const route = workspace.aggregate?.route;
     setRouteId(route?.id ?? '');
     const nextAggregate = workspace.aggregate; setAggregate(nextAggregate);
@@ -265,7 +276,14 @@ export function App({ service, tripService, blockingService, costingService, com
   useEffect(() => service.subscribeToSaveStatus(setSaveStatus), [service]);
   useEffect(() => session?.subscribeToSessionStatus(setSessionStatus), [session]);
   useEffect(() => service.subscribeToLocalDataProtection(setProtection), [service]);
-  useEffect(() => { const preference = loadSelectionPreference(); void reload(preference.projectId, preference.scenarioId, preference.routeId).catch((error) => { setLoadFailed(true); showError(error, 'Unable to open your saved projects. Reload this page and try again.'); }); }, []);
+  // The Transit Analysis Tool's drawer can open this page at a place (Decision 0100 item 3). It is taken from the address when the page
+  // opens, before the saved selection, and it takes effect once its Project has loaded.
+  const startPlace = useRef(placeOf(window.location.hash));
+  useEffect(() => {
+    const place = startPlace.current;
+    const preference = place ?? loadSelectionPreference();
+    void reload(preference.projectId, preference.scenarioId, preference.routeId, place?.tripProfileId).then(() => { if (place) showPlace(place); }).catch((error) => { setLoadFailed(true); showError(error, 'Unable to open your saved projects. Reload this page and try again.'); });
+  }, []);
   // The Day and Trip Profile last viewed in each Scenario, and the direction last viewed on each Route, kept on this device (Decision 0081
   // item 6). A Scenario switch or a reload restores them instead of falling back to the first entry.
   const workingContext = useRef<WorkingContext>(readWorkingContext());
@@ -348,8 +366,15 @@ export function App({ service, tripService, blockingService, costingService, com
         const fromFeed = newScenarioId ? (await blockingService.listBlockingScenarios(newScenarioId)).find((item) => item.name === 'From feed') : undefined;
         if (newScenarioId && fromFeed) rememberTripBlockingScenario(newScenarioId, fromFeed.tripProfileId, fromFeed.id);
       }
-      if (outcome.level === 'A') await reload(outcome.projectId);
-      else if (outcome.level === 'B') await reload(outcome.projectId, outcome.scenarioId);
+      if (outcome.level === 'A') {
+        // Decision 0102 item 6. Before the Project opens, so that its flag is there with it. Without a link it is a Project like any other.
+        if (analysisHandoff?.link && analysisLinks && outcome.projectId) {
+          const imported = (await service.loadWorkspace(outcome.projectId)).records;
+          const handed = imported && handedProjectOf(analysisHandoff, imported);
+          if (handed) await analysisLinks.link(handed).catch((error: unknown) => { console.error('The link with the Transit Analysis Tool could not be made.', error); });
+        }
+        await reload(outcome.projectId);
+      } else if (outcome.level === 'B') await reload(outcome.projectId, outcome.scenarioId);
       else await reload(projectId, outcome.scenarioId ?? scenarioId, outcome.firstRouteId);
       setActiveTab('route');
       setRuntimeVersion((current) => current + 1);
@@ -464,6 +489,48 @@ export function App({ service, tripService, blockingService, costingService, com
     if (!handoff) { setNotice({ kind: 'info', text: 'The routes from the Transit Analysis Tool are no longer stored in this browser. Send them again.' }); return; }
     requestRouteNavigation(() => setAnalysisHandoff(handoff));
   });
+  // Decision 0100: the pairs that the open Trip profile is in, kept published, and the drawer that shows them.
+  const { pairs: linkedPairs, readPairs } = useAnalysisLinks({ links: analysisLinks, scenarioId, tripProfileId: workspaceTripProfileId, canWrite: sessionStatus.mode === 'active', saveStatus });
+  const [linkDrawerOpen, setLinkDrawerOpen] = useState(false);
+  const [linkedPairId, setLinkedPairId] = useState<string>();
+  // Decision 0102: what was changed there and sent. The notice with Undo comes from the restore point.
+  const analysisReview = useAnalysisChanges({
+    changes: analysisChanges, canWrite: sessionStatus.mode === 'active',
+    onReady: requestRouteNavigation,
+    onNone: () => setNotice({ kind: 'info', text: 'No changes from the Transit Analysis Tool are waiting for a scenario in this browser.' }),
+    onTaken: async (taken) => {
+      try {
+        await reload(taken.projectId, taken.scenarioId, taken.routeId ?? (taken.scenarioId === scenarioId ? routeId : undefined), taken.tripProfileId);
+        // As after an import: the Route tab has the lines and stops.
+        setActiveTab('route');
+        setRuntimeVersion((current) => current + 1);
+        setRestoreVersion((current) => current + 1);
+        readPairs();
+      } catch (error) { showError(error, 'The changes are saved, but the scenario could not be opened. Reload this page.'); }
+    },
+    onError: (error) => showError(error, 'Unable to read the changes from the Transit Analysis Tool. Try again.'),
+  });
+  const changesWait = linkedPairs.some((pair) => pair.sent);
+  /** `publish` gives the link's id. The new tab opens before it runs, so this has to be called at a click. */
+  function openAnalysis(publish: (links: LinkCommands) => Promise<string>) {
+    if (!analysisLinks) return;
+    void openInAnalysis(() => publish(analysisLinks)).then(readPairs).catch((error) => showError(error, 'Unable to open the Transit Analysis Tool. Try again.'));
+  }
+  const openPair = (pair: PairRequest) => openAnalysis((links) => links.open(projectId, pair));
+  function showPlace(place: LinkPlace) {
+    window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
+    setActiveTab(place.tab);
+  }
+  function openPlace(place: LinkPlace) {
+    requestRouteNavigation(() => { void reload(place.projectId, place.scenarioId, place.routeId, place.tripProfileId).then(() => showPlace(place)).catch(selectionFailed); });
+  }
+  const openPlaceRef = useRef(openPlace);
+  openPlaceRef.current = openPlace;
+  useEffect(() => {
+    const look = () => { const place = placeOf(window.location.hash); if (place) openPlaceRef.current(place); };
+    window.addEventListener('hashchange', look);
+    return () => window.removeEventListener('hashchange', look);
+  }, []);
   const importLevel = analysisHandoff ? 'A' : gtfsImportLevel;
   /** Closes the import dialog of this render. A handoff that arrived since, while an import was being saved, keeps its own dialog. */
   function closeGtfsImport() {
@@ -626,6 +693,7 @@ export function App({ service, tripService, blockingService, costingService, com
       { id: 'new', label: 'New trip profile…', icon: 'add', disabled: tripProfileBusy, onSelect: () => requestRouteNavigation(openTripProfileNew) },
       { id: 'rename', label: 'Rename profile…', disabled: !selectedTripProfile || tripProfileBusy, onSelect: openTripProfileRename },
       { id: 'copy', label: 'Copy profile…', disabled: !selectedTripProfile || tripProfileBusy, onSelect: openTripProfileCopy },
+      ...(analysisLinks ? [{ id: 'open-analysis', label: 'Open in analysis tool', disabled: !selectedTripProfile || tripProfileBusy, onSelect: () => requestRouteNavigation(() => openPair({ existing: null, proposed: { scenarioId, tripProfileId: workspaceTripProfileId, blockingScenarioId: costingBlockingScenarioId || null } })) }] : []),
       { id: 'delete', label: 'Delete profile…', destructive: true, disabled: !selectedTripProfile || tripProfileBusy, onSelect: () => requestRouteNavigation(deleteTripProfile) },
     ] },
   ];
@@ -644,6 +712,7 @@ export function App({ service, tripService, blockingService, costingService, com
   return <main className={sideBySideIds ? 'app-shell app-shell--full-width' : 'app-shell'}>
     <AppHeader tabs={tabs} activeTab={activeTab} onTab={(id) => requestRouteNavigation(() => setActiveTab(id as ActiveTab))} status={headerStatus({ readOnly: sessionStatus.mode === 'readOnly', saveState: saveStatus.state, lastBackupExportedAt: protection.lastBackupExportedAt, now: Date.now() })} scopeFields={scopeFields} scopeSlotRef={setScopeSlot} contextCrumbs={contextCrumbs} crumbSlotRef={setCrumbSlot}
       projectSwitcher={<Switcher kind="Project" name={selectedProject?.name ?? ''} groups={projectActions} />}
+      linkFlag={linkedPairs.length > 0 && <button type="button" className={`icon-button link-flag${changesWait ? ' link-flag--waits' : ''}`} aria-label={changesWait ? 'Analysis link, changes waiting' : 'Analysis link'} title="Analysis link" aria-expanded={linkDrawerOpen} onClick={() => setLinkDrawerOpen(!linkDrawerOpen)}><LinkIcon /></button>}
       // The Compare tab picks its own sides (Decision 0091 item 1), so the header's Scenario level is left out there.
       scenarioSwitcher={activeTab === 'compare' ? undefined : <Switcher kind="Scenario" name={records?.scenario.name ?? ''} groups={scenarioActions} disabled={!projectId} identity={scenarios.length > 1} />} />
     <input ref={importRef} className="visually-hidden" tabIndex={-1} type="file" accept="application/json,.json" aria-label="Restore project JSON file" onChange={importJson} />
@@ -651,7 +720,7 @@ export function App({ service, tripService, blockingService, costingService, com
     {notice && <div className={`notice ${notice.kind}`} role="status"><span className="notice__text">{notice.text}{notice.detail && <span className="notice__detail">{notice.detail}</span>}</span>{notice.undoId && <button type="button" className="notice__action" onClick={() => requestUndo(notice.undoId!)}>Undo</button>}{notice.action && <button type="button" className="notice__action" onClick={notice.action.onSelect}>{notice.action.label}</button>}<button onClick={() => setNotice(undefined)} aria-label="Dismiss message">×</button></div>}
     {undoHistoryOpen && restorePoints && <UndoHistoryDialog projectId={projectId} list={listRestorePoints} onRestore={async (point) => requestUndo(point.id)} onClose={() => setUndoHistoryOpen(false)} />}
     {!records ? loadFailed ? null : <section className="empty-state empty-project"><h1>No project</h1><p>Data is stored in this browser. A new project includes one scenario and four service days.</p><div className="empty-state__actions"><button type="button" className="primary" onClick={() => setNameDialog({ title: 'New project', submitLabel: 'New project', action: createNewProject })}>New project…</button><button type="button" onClick={() => importRef.current?.click()}>Restore from backup…</button>{deletedProjectRestorable && <button type="button" onClick={() => setUndoHistoryOpen(true)}>Restore deleted project…</button>}</div></section> : <WorkspaceErrorBoundary resetKey={`${activeTab}:${scenarioId}:${routeId}`} screen={activeTab === 'route' ? 'Route' : activeTab === 'trips' ? 'Trips' : activeTab === 'blocking' ? 'Blocking' : activeTab === 'compare' ? 'Compare' : 'Costing'}>
-      {activeTab === 'compare' && compareService ? <CompareWorkspace key={`compare-${projectId}-${restoreVersion}`} compareService={compareService} projectId={projectId} appScenarioId={scenarioId} appTripProfileId={workspaceTripProfileId} onError={(error, fallback) => showError(error, fallback ?? 'Unable to compare scenarios.')} /> : activeTab === 'costing' && records ? (costBasisKind ? <CostingWorkspace key={`costing-${restoreVersion}`} tripProfileId={workspaceTripProfileId} blockingScenarioId={workspaceBlockingScenarioId} basisKind={costBasisKind} onBasisKindChange={chooseCostBasisKind} scopeSlot={scopeSlot} costingService={costingService} scenario={records.scenario} projectName={selectedProject?.name ?? ''} serviceDays={records.serviceDays} tripProfiles={records.tripProfiles ?? []} routes={records.routes} onRegisterNavigationGuard={(guard) => { costingNavigationGuard.current = guard; }} onError={(error, fallback) => showError(error, fallback ?? 'Unable to update Costing.')} /> : null) : aggregate ? <><div hidden={activeTab !== 'route'}><RouteWorkspace key={aggregate.route.id} service={service} aggregate={aggregate} findings={findings} selectedPatternId={selectedPatternId} segmentMiles={(pattern, index) => service.getSegmentMiles(pattern, index)} onRoute={saveRouteField} onRenameDirection={renameDirection} onServiceDay={updateServiceDay} serviceDays={records.serviceDays} onCommitted={acceptRouteEdit} onDeletePattern={deleteSelectedPattern} onSelectPattern={setSelectedPatternId} onRegisterNavigationGuard={(guard) => { routeNavigationGuard.current = guard; }} onError={(error) => showError(error, 'Unable to save route changes.')} plannedFrequencyService={plannedFrequencyService} tripProfileId={workspaceTripProfileId} active={activeTab === 'route'} /></div>{activeTab === 'trips' && <TripsOrSideBySide sideBySide={sideBySideControl} tripChangeUndo={tripChangeUndo} tripPatternSelections={tripPatternSelections} onTripPatternChange={(key, id) => setTripPatternSelections((current) => ({ ...current, [key]: id }))} service={service} tripService={tripService} plannedFrequencyService={plannedFrequencyService} blockingService={blockingService} aggregate={aggregate} records={records} serviceDayId={workspaceServiceDayId} directionId={workspaceDirectionId} tripProfileId={workspaceTripProfileId} tripProfileBusy={tripProfileBusy} onTripProfileChange={setWorkspaceTripProfileId} crumbSlot={crumbSlot} blockingScenarioId={workspaceBlockingScenarioId} onBlockingScenarioChange={setWorkspaceBlockingScenarioId} blockingScenarioListVersion={blockingScenarioListVersion} onBlockingScenarioListChanged={blockingScenariosChanged} onTripProfileRename={() => setNameDialog({ title: 'Rename trip profile', label: 'Name', initialValue: records.tripProfiles?.find((profile) => profile.id === workspaceTripProfileId)?.name, submitLabel: 'Rename', action: renameTripProfile })} onTripProfileCopy={() => setNameDialog({ title: 'Copy trip profile', label: 'Name', initialValue: `${records.tripProfiles?.find((profile) => profile.id === workspaceTripProfileId)?.name ?? ''} Copy`, submitLabel: 'Copy', action: copyTripProfile })} onTripProfileCreate={openTripProfileNew} onTripProfileDelete={deleteTripProfile} onRegisterNavigationGuard={(guard) => { tripNavigationGuard.current = guard; }} runtimeVersion={runtimeVersion} onRuntimeChanged={() => setRuntimeVersion((current) => current + 1)} onError={(error, fallback) => showError(error, fallback ?? 'Unable to update trips.')} />}{activeTab === 'blocking' && <BlockingWorkspace dataVersion={runtimeVersion} crumbSlot={crumbSlot} tripProfileId={workspaceTripProfileId} blockingScenarioId={workspaceBlockingScenarioId} onBlockingScenarioChange={setWorkspaceBlockingScenarioId} onBlockingScenariosChanged={blockingScenariosChanged} scopeSlot={scopeSlot} blockingService={blockingService} tripService={tripService} aggregate={aggregate} records={records} routes={records.routes} routeId={routeId} onRouteChange={(nextRouteId) => requestRouteNavigation(() => { void reload(projectId, scenarioId, nextRouteId).catch(selectionFailed); })} onReload={() => reload(projectId, scenarioId, routeId)} onError={(error, fallback) => showError(error, fallback ?? 'Unable to update Blocking.')} />}</> : records.routes.length ? <section className="empty-state"><h2>No route selected</h2><p>Select a route in the Route field, or add one.</p><div className="empty-state__actions"><button type="button" onClick={() => requestRouteNavigation(() => { void addRoute(); })}>New route</button></div></section> : <section className="empty-state"><h2>No routes</h2><p>Scenario “{records.scenario.name}” has no routes.</p><div className="empty-state__actions"><button type="button" className="primary" onClick={() => requestRouteNavigation(() => { void addRoute(); })}>New route</button></div></section>}
+      {activeTab === 'compare' && compareService ? <CompareWorkspace key={`compare-${projectId}-${restoreVersion}`} compareService={compareService} projectId={projectId} appScenarioId={scenarioId} appTripProfileId={workspaceTripProfileId} {...(analysisLinks ? { onOpenAnalysis: openPair } : {})} onError={(error, fallback) => showError(error, fallback ?? 'Unable to compare scenarios.')} /> : activeTab === 'costing' && records ? (costBasisKind ? <CostingWorkspace key={`costing-${restoreVersion}`} tripProfileId={workspaceTripProfileId} blockingScenarioId={workspaceBlockingScenarioId} basisKind={costBasisKind} onBasisKindChange={chooseCostBasisKind} scopeSlot={scopeSlot} costingService={costingService} scenario={records.scenario} projectName={selectedProject?.name ?? ''} serviceDays={records.serviceDays} tripProfiles={records.tripProfiles ?? []} routes={records.routes} onRegisterNavigationGuard={(guard) => { costingNavigationGuard.current = guard; }} onError={(error, fallback) => showError(error, fallback ?? 'Unable to update Costing.')} /> : null) : aggregate ? <><div hidden={activeTab !== 'route'}><RouteWorkspace key={aggregate.route.id} service={service} aggregate={aggregate} findings={findings} selectedPatternId={selectedPatternId} segmentMiles={(pattern, index) => service.getSegmentMiles(pattern, index)} onRoute={saveRouteField} onRenameDirection={renameDirection} onServiceDay={updateServiceDay} serviceDays={records.serviceDays} onCommitted={acceptRouteEdit} onDeletePattern={deleteSelectedPattern} onSelectPattern={setSelectedPatternId} onRegisterNavigationGuard={(guard) => { routeNavigationGuard.current = guard; }} onError={(error) => showError(error, 'Unable to save route changes.')} plannedFrequencyService={plannedFrequencyService} tripProfileId={workspaceTripProfileId} active={activeTab === 'route'} /></div>{activeTab === 'trips' && <TripsOrSideBySide sideBySide={sideBySideControl} tripChangeUndo={tripChangeUndo} tripPatternSelections={tripPatternSelections} onTripPatternChange={(key, id) => setTripPatternSelections((current) => ({ ...current, [key]: id }))} service={service} tripService={tripService} plannedFrequencyService={plannedFrequencyService} blockingService={blockingService} aggregate={aggregate} records={records} serviceDayId={workspaceServiceDayId} directionId={workspaceDirectionId} tripProfileId={workspaceTripProfileId} tripProfileBusy={tripProfileBusy} onTripProfileChange={setWorkspaceTripProfileId} crumbSlot={crumbSlot} blockingScenarioId={workspaceBlockingScenarioId} onBlockingScenarioChange={setWorkspaceBlockingScenarioId} blockingScenarioListVersion={blockingScenarioListVersion} onBlockingScenarioListChanged={blockingScenariosChanged} onTripProfileRename={() => setNameDialog({ title: 'Rename trip profile', label: 'Name', initialValue: records.tripProfiles?.find((profile) => profile.id === workspaceTripProfileId)?.name, submitLabel: 'Rename', action: renameTripProfile })} onTripProfileCopy={() => setNameDialog({ title: 'Copy trip profile', label: 'Name', initialValue: `${records.tripProfiles?.find((profile) => profile.id === workspaceTripProfileId)?.name ?? ''} Copy`, submitLabel: 'Copy', action: copyTripProfile })} onTripProfileCreate={openTripProfileNew} onTripProfileDelete={deleteTripProfile} onRegisterNavigationGuard={(guard) => { tripNavigationGuard.current = guard; }} runtimeVersion={runtimeVersion} onRuntimeChanged={() => setRuntimeVersion((current) => current + 1)} onError={(error, fallback) => showError(error, fallback ?? 'Unable to update trips.')} />}{activeTab === 'blocking' && <BlockingWorkspace dataVersion={runtimeVersion} crumbSlot={crumbSlot} tripProfileId={workspaceTripProfileId} blockingScenarioId={workspaceBlockingScenarioId} onBlockingScenarioChange={setWorkspaceBlockingScenarioId} onBlockingScenariosChanged={blockingScenariosChanged} scopeSlot={scopeSlot} blockingService={blockingService} tripService={tripService} aggregate={aggregate} records={records} routes={records.routes} routeId={routeId} onRouteChange={(nextRouteId) => requestRouteNavigation(() => { void reload(projectId, scenarioId, nextRouteId).catch(selectionFailed); })} onReload={() => reload(projectId, scenarioId, routeId)} onError={(error, fallback) => showError(error, fallback ?? 'Unable to update Blocking.')} />}</> : records.routes.length ? <section className="empty-state"><h2>No route selected</h2><p>Select a route in the Route field, or add one.</p><div className="empty-state__actions"><button type="button" onClick={() => requestRouteNavigation(() => { void addRoute(); })}>New route</button></div></section> : <section className="empty-state"><h2>No routes</h2><p>Scenario “{records.scenario.name}” has no routes.</p><div className="empty-state__actions"><button type="button" className="primary" onClick={() => requestRouteNavigation(() => { void addRoute(); })}>New route</button></div></section>}
     </WorkspaceErrorBoundary>}
     {nameDialog && <NameDialogForm dialog={nameDialog} onClose={() => setNameDialog(undefined)} />}
     {importLevel && gtfsImportService && <GtfsImportDialog
@@ -681,6 +750,11 @@ export function App({ service, tripService, blockingService, costingService, com
       onClose={() => setGtfsExportOpen(false)}
       onExported={finishGtfsExport}
       onOpenRoute={openRouteFromExport} />}
+    {linkDrawerOpen && linkedPairs.length > 0 && <LinkDrawer pairs={linkedPairs} pairId={linkedPairId} onPair={setLinkedPairId} onPlace={openPlace} onClose={() => setLinkDrawerOpen(false)}
+      onUpdate={analysisChanges && sessionStatus.mode === 'active' ? (pair) => { void analysisReview.open(pair.id); } : undefined}
+      onOpen={(pair) => requestRouteNavigation(() => openAnalysis(async (links) => { await links.refresh(scenarioId); return pair.id; }))} />}
+    {analysisReview.review && <AnalysisChangesDialog key={`${analysisReview.review.changesId}:${analysisReview.review.scenario.id}`} review={analysisReview.review} onClose={analysisReview.close}
+      onApply={(chosen) => analysisReview.apply(chosen).then(() => undefined, (error: unknown) => userFacingError(error, 'Unable to save the changes. Your data was not changed.'))} />}
     {confirm && <ConfirmDialog dialog={confirm} onClose={() => setConfirm(undefined)} />}
   </main>;
 }

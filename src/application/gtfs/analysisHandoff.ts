@@ -1,6 +1,10 @@
 // Routes sent by the Transit Analysis Tool (Decision 0098). Both applications are published at one web address, so they share the browser's
 // storage. The other application stores the Routes as a GTFS feed under an id and opens this one with that id after the `#`.
 
+import type { ScenarioRecords } from '../../domain/project';
+import type { Named, SentName } from '../link/linkRecord';
+import type { HandedProject } from '../link/linkService';
+
 const ORDINARY_DAYS = ['weekday', 'saturday', 'sunday'] as const;
 type AnnualDays = Record<(typeof ORDINARY_DAYS)[number], number>;
 
@@ -13,6 +17,16 @@ export interface AnalysisHandoff {
   file: File;
   /** How many of each service day that project counts in a year. A feed has dates only, so it cannot say this. */
   annualDays: AnnualDays;
+  /** The project the Routes come from, and which Route is which there, for a link with the new Project (Decision 0102 item 6). Undefined for a project that has a link. */
+  link?: { analysis: Named; routes: SentName[] };
+}
+
+/** The new Project's part of that link. Undefined without one. A Route that was left out of the import is left out here. */
+export function handedProjectOf({ link }: AnalysisHandoff, records: ScenarioRecords): HandedProject | undefined {
+  const tripProfile = records.tripProfiles?.[0];
+  if (!link || !tripProfile) return undefined;
+  const applied = link.routes.flatMap(({ id, from, mark }) => { const route = records.routes.find(({ gtfsRouteId }) => gtfsRouteId === id); return route ? [{ route: route.id, from, mark, stops: {} }] : []; });
+  return { analysis: link.analysis, projectId: records.scenario.projectId, side: { scenarioId: records.scenario.id, tripProfileId: tripProfile.id, blockingScenarioId: null }, applied };
 }
 
 /** Where handoffs wait. `read` gives nothing for an id that is not there. */
@@ -32,10 +46,12 @@ const NOT_IN_FILE_NAMES = /[\\/:*?"<>|]+/g;
 /** A total above 365 is let through: the dialog's Days step shows it as the problem to correct. */
 const isDays = (value: unknown): value is number => typeof value === 'number' && Number.isInteger(value) && value >= 0;
 
+const hasTexts = (value: unknown, keys: readonly string[]): boolean => typeof value === 'object' && value !== null && keys.every((key) => typeof (value as Record<string, unknown>)[key] === 'string');
+
 /** Checks a stored record. Anything but a version 1 record with a feed gives nothing. */
 export function analysisHandoffOf(id: string, record: unknown): AnalysisHandoff | undefined {
   if (!record || typeof record !== 'object') return undefined;
-  const { version, name, feed, annualDays } = record as Record<string, unknown>;
+  const { version, name, feed, annualDays, analysis, routes } = record as Record<string, unknown>;
   if (version !== 1 || typeof name !== 'string' || !(feed instanceof ArrayBuffer)) return undefined;
   if (!annualDays || typeof annualDays !== 'object') return undefined;
   const days = annualDays as Record<string, unknown>;
@@ -46,5 +62,6 @@ export function analysisHandoffOf(id: string, record: unknown): AnalysisHandoff 
     name: title,
     file: new File([feed], `${title.replace(NOT_IN_FILE_NAMES, '-')}.zip`, { type: 'application/zip' }),
     annualDays: { weekday: days.weekday as number, saturday: days.saturday as number, sunday: days.sunday as number },
+    ...(hasTexts(analysis, ['id', 'name']) && Array.isArray(routes) && routes.every((route) => hasTexts(route, ['id', 'from', 'mark'])) ? { link: { analysis: analysis as unknown as Named, routes: routes as SentName[] } } : {}),
   };
 }

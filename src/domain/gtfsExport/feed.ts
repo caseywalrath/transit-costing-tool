@@ -63,6 +63,11 @@ export interface BuildGtfsExportInput {
   settings: GtfsExportSettings;
   /** The export date, YYYY-MM-DD. It is written as feed_version (item 18). */
   exportDate: string;
+  /**
+   * Decision 0100 item 4. Routes, patterns and stops without a stop ID are named by their records' IDs, so that renaming one does not lose
+   * it in the application that reads the feed. Never set for a feed that a planner exports.
+   */
+  recordIds?: boolean;
 }
 
 /** A pattern of an exported Route with its direction group (Decision 0090 item 10). */
@@ -135,7 +140,9 @@ export function buildGtfsExport(input: BuildGtfsExportInput): GtfsExportResult {
     if (!hasTrips) warnings.push({ code: 'gtfsExport.routeSkipped', routeId: aggregate.route.id, routeName: aggregate.route.name });
     return hasTrips;
   });
-  const routeIdByRouteId = uniqueRouteIds(exportedAggregates.map((aggregate) => aggregate.route), notes);
+  const routeIdByRouteId = input.recordIds
+    ? new Map(exportedAggregates.map(({ route }) => [route.id, route.id] as const))
+    : uniqueRouteIds(exportedAggregates.map((aggregate) => aggregate.route), notes);
   const exported = exportedAggregates.map((aggregate) => prepareRoute({
     aggregate,
     routeId: routeIdByRouteId.get(aggregate.route.id) ?? aggregate.route.id,
@@ -149,6 +156,7 @@ export function buildGtfsExport(input: BuildGtfsExportInput): GtfsExportResult {
   const stopResult = exportStops({
     routes: exported.map(exportRouteInput),
     nodes: exported.flatMap((route) => route.aggregate.nodes).map(exportNodeInput),
+    ...(input.recordIds ? { recordIds: true } : {}),
   });
   refusals.push(...stopResult.refusals);
   warnings.push(...stopResult.warnings);
@@ -196,7 +204,7 @@ export function buildGtfsExport(input: BuildGtfsExportInput): GtfsExportResult {
   });
   const straight = settings.mapLines === 'straight';
   const shapeIdByPatternId = new Map<EntityId, string>();
-  const shapes = shapesFor(exported, shapeIdByPatternId, notes, straight);
+  const shapes = shapesFor(exported, shapeIdByPatternId, notes, straight, input.recordIds === true);
 
   const files: GtfsExportFile[] = [
     { name: 'agency.txt', text: agencyText(settings) },
@@ -211,7 +219,7 @@ export function buildGtfsExport(input: BuildGtfsExportInput): GtfsExportResult {
   files.push({ name: 'feed_info.txt', text: feedInfoText(settings, range, feedVersion) });
 
   const report = reportRows({ exported, records, usedServices, datesInRange: plan.datesInRange, straight, shapeIdByPatternId, notes });
-  return { files, report, refusals: [], warnings, exportRouteIds: routeIdByRouteId };
+  return { files, report, refusals: [], warnings, exportRouteIds: routeIdByRouteId, ...(stopResult.recordsByStopId ? { recordsByStopId: stopResult.recordsByStopId } : {}) };
 }
 
 /** Decision 0090 item 9: route_id = gtfsRouteId, else the short name, else the name; made unique with -2, -3. */
@@ -495,13 +503,13 @@ function sharedBlockWarnings(input: BuildGtfsExportInput, selectedRouteIds: Read
  * Decision 0090 item 17. One shape per exported pattern: `<route_id>-<pattern short name>`, the short name being the one entered, or the
  * pattern's position when none is entered; a repeated ID is made unique. The shapes are built only when the map lines are straight.
  */
-function shapesFor(exported: readonly ExportedRoute[], shapeIdByPatternId: Map<EntityId, string>, notes: ExportReportRow[], straight: boolean): ExportShape[] {
+function shapesFor(exported: readonly ExportedRoute[], shapeIdByPatternId: Map<EntityId, string>, notes: ExportReportRow[], straight: boolean, recordIds: boolean): ExportShape[] {
   const used = new Set<string>();
   const shapes: ExportShape[] = [];
   for (const route of exported) {
     for (const { pattern } of route.patterns) {
       const label = pattern.directionLabel?.trim() || String(route.positionByPatternId.get(pattern.id) ?? 1);
-      const base = `${route.routeId}-${label}`;
+      const base = recordIds ? pattern.id : `${route.routeId}-${label}`;
       let candidate = base;
       for (let suffix = 2; used.has(candidate); suffix += 1) candidate = `${base}-${suffix}`;
       if (straight && candidate !== base) notes.push({ kind: 'note', text: `Pattern ${pattern.name} of Route ${route.aggregate.route.name} is shape_id ${candidate}; ${base} is already used.` });
@@ -654,7 +662,7 @@ function reportRows(input: {
   rows.push({
     kind: 'note',
     text: straight
-      ? 'Map lines: straight lines through each pattern\'s located stops and timepoints, in order, with miles from the pattern (Decision 0090 item 17).'
+      ? `Map lines: ${exported.some(({ set }) => set?.linesByPatternId) ? 'each pattern\'s own line, and where it has none ' : ''}straight lines through each pattern's located stops and timepoints, in order, with miles from the pattern (Decision 0090 item 17).`
       : 'Map lines: none. shapes.txt is not written and trips.txt has no shape_id.',
   });
   rows.push({ kind: 'note', text: 'Calendar: each service runs on the Scenario\'s weekday kinds over the export range, with the holidays applied. Routes on their own counts are listed as warnings (Decision 0090 item 15).' });

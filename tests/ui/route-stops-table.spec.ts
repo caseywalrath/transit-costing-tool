@@ -233,6 +233,47 @@ test('a typed stop ID that links a drawer row says so, and Undo link restores th
   expect(saved.stops.find((stop) => stop.name === 'Bates NB')?.stopCode).toBe('101');
 });
 
+test('a route without stops takes them from another scenario, and Undo removes them (Decision 0099)', async ({ page }) => {
+  await route(page, 'Route stops copy');
+  const before = await stored(page);
+  // The copy keeps the stops; this Scenario loses them.
+  await runInPage(page, `
+    const [pattern] = await e.db.patterns.toArray();
+    await e.service.duplicateScenarioById(pattern.scenarioId, 'With stops');
+    await e.repository.updateScenarioRecords(pattern.scenarioId, (current) => ({ ...current, routeStopSets: [] }));
+  `);
+  const own = () => runInPage(page, `
+    const scenario = (await e.db.scenarios.toArray()).find((candidate) => candidate.name !== 'With stops');
+    const records = await e.repository.getScenarioRecords(scenario.id);
+    const [set] = records.routeStopSets ?? [];
+    const names = new Map((set?.stops ?? []).map((stop) => [stop.id, stop.name]));
+    return Object.fromEntries(records.patterns.map((pattern) => [pattern.name, (set?.placementsByPatternId[pattern.id] ?? []).map((placement) => names.get(placement.stopId))]));
+  `);
+  await page.reload();
+  // Whether the section is open is remembered; without stops it starts closed.
+  const heading = section(page).getByRole('button', { name: 'Stops', exact: true });
+  if (await heading.getAttribute('aria-expanded') === 'false') await heading.click();
+  await section(page).getByRole('button', { name: 'Copy from another scenario…', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Copy stops from another scenario' });
+  await expect(dialog.getByRole('combobox', { name: 'Scenario' })).toHaveText('With stops');
+  await expect(dialog.getByRole('row', { name: /^Main/ })).toHaveText('Main3—');
+  if (process.env.RS_SHOTS) await page.screenshot({ path: `${process.env.RS_SHOTS}/copy-scenario.png` });
+  await dialog.getByRole('button', { name: 'Copy stops', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(section(page).getByRole('textbox', { name: 'Stop, Bates', exact: true })).toHaveValue('Bates');
+  expect(await own()).toEqual(before.byPattern);
+
+  // Nothing is left to copy, so the command says so and writes nothing.
+  await section(page).getByRole('button', { name: 'Route stop actions', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Copy stops from another scenario…', exact: true }).click();
+  await expect(dialog.getByText('Nothing to copy from this scenario.')).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Copy stops', exact: true })).toBeDisabled();
+  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+
+  await page.getByRole('status').filter({ hasText: 'Copied stops from With stops' }).getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect.poll(own).toEqual({ Main: [], Short: [], Reverse: [] });
+});
+
 // Screenshots for review, only when RS_SHOTS names an output folder.
 test('screenshots at 1024 and 1440 px', async ({ page }) => {
   test.skip(!process.env.RS_SHOTS, 'Set RS_SHOTS to capture screenshots');

@@ -46,7 +46,7 @@ describe('Route stop sets in backups (Decision 0079)', () => {
   it('round trips a schema 14 file exactly: stop sets and timepoint stop IDs survive export and import', () => {
     const snapshot = goldenWithStops();
     const payload = exportProjectJson(snapshot);
-    expect(JSON.parse(payload).exportSchemaVersion).toBe(19);
+    expect(JSON.parse(payload).exportSchemaVersion).toBe(20);
     expect(JSON.parse(payload).routeStopSets).toEqual(snapshot.routeStopSets);
     const restored = importProjectJson(payload);
     expect(restored.routeStopSets).toEqual(snapshot.routeStopSets);
@@ -108,7 +108,7 @@ describe('Route stop sets in backups (Decision 0079)', () => {
       generationSets: [], trips: [], blocks: [],
     } as unknown as Parameters<typeof exportProjectJson>[0];
     const file = JSON.parse(exportProjectJson(source));
-    expect(file.exportSchemaVersion).toBe(19);
+    expect(file.exportSchemaVersion).toBe(20);
     file.exportSchemaVersion = 12;
     const restored = importProjectJson(JSON.stringify(file));
     expect(restored.costingAssumptions?.[0].routeEstimateFactors).toEqual(routeEntries);
@@ -190,7 +190,7 @@ describe('Route stop sets in backups (Decision 0079)', () => {
       timepointLocationsByPatternId: { [pattern.id]: { [first.id]: { latitude: 39.914169, longitude: -105.006705 }, [second.id]: { speedLimitMph: 25 } } },
     };
     const payload = exportProjectJson({ ...snapshot, routeStopSets: [located] });
-    expect(JSON.parse(payload).exportSchemaVersion).toBe(19);
+    expect(JSON.parse(payload).exportSchemaVersion).toBe(20);
     const restored = importProjectJson(payload);
     expect(restored.routeStopSets).toEqual([located]);
     expect(withoutExportedAt(exportProjectJson(restored))).toEqual(withoutExportedAt(payload));
@@ -249,10 +249,10 @@ describe('timepoint stop names in backups (Decision 0092)', () => {
     return { ...snapshot, routeStopSets: [{ ...set, timepointStopNamesByPatternId: { [pattern.id]: { [points[0].id]: 'Union Station Gate B', [points[2].id]: 'Union Station Gate D' } } }] };
   }
 
-  it('round trips timepoint stop names exactly: export and import give equal sets at schema 19', () => {
+  it('round trips timepoint stop names exactly: export and import give equal sets', () => {
     const snapshot = goldenWithNames();
     const payload = exportProjectJson(snapshot);
-    expect(JSON.parse(payload).exportSchemaVersion).toBe(19);
+    expect(JSON.parse(payload).exportSchemaVersion).toBe(20);
     expect(JSON.parse(payload).routeStopSets).toEqual(snapshot.routeStopSets);
     const restored = importProjectJson(payload);
     expect(restored.routeStopSets).toEqual(snapshot.routeStopSets);
@@ -292,5 +292,55 @@ describe('timepoint stop names in backups (Decision 0092)', () => {
       Object.entries(sourceNames).map(([pointId, name]) => [indexIn(sourcePattern.points, pointId), name]),
     );
     expect(Object.keys(copySet.timepointStopNamesByPatternId!)).toEqual([copyPattern.id]);
+  });
+});
+
+describe('pattern lines in backups (Decision 0101)', () => {
+  /** `goldenWithStops` with a line on the first segment of its pattern. */
+  function goldenWithLine(): ProjectSnapshot {
+    const snapshot = goldenWithStops();
+    const [set] = snapshot.routeStopSets!;
+    const [first, second] = sortedPoints(snapshot.patterns.find((candidate) => candidate.routeId === set.routeId)!.points);
+    const [patternId] = Object.keys(set.placementsByPatternId);
+    return { ...snapshot, routeStopSets: [{ ...set, linesByPatternId: { [patternId]: { [first.id]: { toPatternPointId: second.id, line: [[-105.1, 39.7], [-105.05, 39.72], [-105, 39.72]] } } } }] };
+  }
+
+  it('round trips lines exactly at schema 20', () => {
+    const snapshot = goldenWithLine();
+    const payload = exportProjectJson(snapshot);
+    expect(JSON.parse(payload).exportSchemaVersion).toBe(20);
+    const restored = importProjectJson(payload);
+    expect(restored.routeStopSets).toEqual(snapshot.routeStopSets);
+    expect(withoutExportedAt(exportProjectJson(restored))).toEqual(withoutExportedAt(payload));
+  });
+
+  it('a version 19 file imports with no lines', () => {
+    const file = JSON.parse(exportProjectJson(goldenWithStops()));
+    file.exportSchemaVersion = 19;
+    expect(importProjectJson(JSON.stringify(file)).routeStopSets![0]).not.toHaveProperty('linesByPatternId');
+  });
+
+  it('import as copy gives the line the copy\'s pattern and points', () => {
+    const source = importProjectJson(exportProjectJson(goldenWithLine()));
+    const copy = importProjectJson(exportProjectJson(cloneProjectSnapshot(source, stamp.createdAt)));
+    const copyPattern = copy.patterns.find((candidate) => candidate.routeId === copy.routes[0].id)!;
+    const [first, second] = sortedPoints(copyPattern.points);
+    expect(copy.routeStopSets![0].linesByPatternId).toEqual({ [copyPattern.id]: { [first.id]: { toPatternPointId: second.id, line: [[-105.1, 39.7], [-105.05, 39.72], [-105, 39.72]] } } });
+  });
+
+  const onlyLine = (set: any) => Object.values<any>(set.linesByPatternId)[0];
+  const onlySegment = (set: any) => Object.values<any>(onlyLine(set))[0];
+  it.each([
+    ['lines that are not an object', (set: any) => { set.linesByPatternId = []; }, /linesByPatternId must be an object/],
+    ['a line with one point', (set: any) => { onlySegment(set).line = [[-105, 39.7]]; }, /line must have two or more points/],
+    ['a line with text in it', (set: any) => { onlySegment(set).line[1] = ['-105', 39.7]; }, /line must have two or more points/],
+    ['a line without its end', (set: any) => { delete onlySegment(set).toPatternPointId; }, /toPatternPointId/],
+    ['a line to a point that does not come next', (set: any) => { onlySegment(set).toPatternPointId = 'no-such-point'; }, /line for a missing segment/],
+    ['a line of a missing pattern', (set: any) => { set.linesByPatternId = { 'no-such-pattern': onlyLine(set) }; }, /line for a missing pattern/],
+    ['a line off the map', (set: any) => { onlySegment(set).line[1] = [39.7, -105]; }, /invalid line/],
+  ])('refuses a stop set with %s', (_label, change, message) => {
+    const file = JSON.parse(exportProjectJson(goldenWithLine()));
+    change(file.routeStopSets[0]);
+    expect(() => importProjectJson(JSON.stringify(file))).toThrow(message);
   });
 });

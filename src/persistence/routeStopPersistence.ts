@@ -1,4 +1,5 @@
 import type { RoutePattern, RouteStopSet } from '../domain/types';
+import { normalizePatternLine } from '../domain/patternLines';
 import { validateRouteStopSet } from '../domain/stops';
 
 const LOCATION_FIELDS = ['latitude', 'longitude', 'speedLimitMph'] as const;
@@ -14,6 +15,7 @@ export interface RouteStopOwners {
  * set for one Route, no stops, no timepoint stop IDs, no timepoint locations and no timepoint stop names, a timepoint stop ID of a missing pattern or point or a blank one
  * (Decision 0080), a timepoint location of a missing pattern or point, an empty one, or one with a non-numeric field (Decision 0085),
  * a timepoint stop name of a missing pattern or point or a blank or untrimmed one (Decision 0092),
+ * a line of a missing pattern or segment or with a point that is no place on earth (Decision 0101),
  * or any error finding of `validateRouteStopSet`. Warnings do not refuse.
  */
 export function assertRouteStopSets(sets: RouteStopSet[], owners: RouteStopOwners): void {
@@ -31,7 +33,8 @@ export function assertRouteStopSets(sets: RouteStopSet[], owners: RouteStopOwner
     const codeEntries = Object.entries(set.timepointStopCodesByPatternId ?? {});
     const locationEntries = Object.entries(set.timepointLocationsByPatternId ?? {});
     const nameEntries = Object.entries(set.timepointStopNamesByPatternId ?? {});
-    if (set.stops.length === 0 && codeEntries.length === 0 && locationEntries.length === 0 && nameEntries.length === 0) throw new Error(`Route stop set ${set.id} has no stops.`);
+    const lineEntries = Object.entries(set.linesByPatternId ?? {});
+    if (set.stops.length === 0 && codeEntries.length === 0 && locationEntries.length === 0 && nameEntries.length === 0 && lineEntries.length === 0) throw new Error(`Route stop set ${set.id} has no stops.`);
     // Decision 0080: each pattern entry holds stop IDs of that pattern's own points, as trimmed, non-blank strings.
     for (const [patternId, codes] of codeEntries) {
       const pattern = owners.patterns.find((candidate) => candidate.id === patternId);
@@ -62,6 +65,13 @@ export function assertRouteStopSets(sets: RouteStopSet[], owners: RouteStopOwner
         if (!pointIds.has(pointId)) throw new Error(`Route stop set ${set.id} has a stop name for a missing timepoint.`);
         if (typeof name !== 'string' || name.trim() === '' || name !== name.trim()) throw new Error(`Route stop set ${set.id} has an invalid timepoint stop name.`);
       }
+    }
+    // Decision 0101: a line belongs to a segment of the pattern, and has at least two points that are places on earth.
+    for (const [patternId, line] of lineEntries) {
+      const pattern = owners.patterns.find((candidate) => candidate.id === patternId);
+      if (!pattern || pattern.routeId !== set.routeId) throw new Error(`Route stop set ${set.id} has a line for a missing pattern.`);
+      if (Object.keys(line).length === 0 || Object.keys(normalizePatternLine(pattern, line)).length !== Object.keys(line).length) throw new Error(`Route stop set ${set.id} has a line for a missing segment.`);
+      if (Object.values(line).some((segment) => segment.line.some(([longitude, latitude]) => !(Math.abs(longitude) <= 180 && Math.abs(latitude) <= 90)))) throw new Error(`Route stop set ${set.id} has an invalid line.`);
     }
     const errors = validateRouteStopSet(set, owners.patterns).filter((finding) => finding.severity === 'error');
     if (errors.length) throw new Error(`Route stop set ${set.id} is invalid: ${[...new Set(errors.map((finding) => finding.ruleId))].join(', ')}`);

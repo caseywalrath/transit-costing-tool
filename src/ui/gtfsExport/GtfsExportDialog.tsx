@@ -283,7 +283,7 @@ export function GtfsExportDialog(props: GtfsExportDialogProps) {
         <div className="gtfs-panel-head"><span>Map lines</span></div>
         <fieldset className="gtfs-radio-group ge-map-lines">
           <legend className="visually-hidden">Map lines</legend>
-          <label className="gtfs-radio"><input type="radio" name="gtfs-export-map-lines" checked={draft.mapLines === 'straight'} onChange={() => change({ mapLines: 'straight' })} /><span>Straight lines between stops</span></label>
+          <label className="gtfs-radio"><input type="radio" name="gtfs-export-map-lines" checked={draft.mapLines === 'straight'} onChange={() => change({ mapLines: 'straight' })} /><span>Each pattern's line, or straight lines between its stops</span></label>
           <label className="gtfs-radio"><input type="radio" name="gtfs-export-map-lines" checked={draft.mapLines === 'none'} onChange={() => change({ mapLines: 'none' })} /><span>No map lines</span></label>
         </fieldset>
       </section>

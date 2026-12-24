@@ -53,6 +53,14 @@ describe('AnalysisHandoffStore', () => {
 });
 
 describe('analysisHandoffOf', () => {
+  it('reads the link where there is a whole one, and does without it otherwise', () => {
+    const [analysis, routes] = [{ id: 'study', name: 'Colfax study' }, [{ id: '1', from: 'drawn', mark: 'm', number: '1', name: 'One' }]];
+    expect(analysisHandoffOf('a1', { ...RECORD, analysis, routes })?.link).toEqual({ analysis, routes });
+    expect(analysisHandoffOf('a1', RECORD)).not.toHaveProperty('link');
+    expect(analysisHandoffOf('a1', { ...RECORD, analysis, routes: [{ id: '1' }] })).toBeDefined();
+    expect(analysisHandoffOf('a1', { ...RECORD, analysis, routes: [{ id: '1' }] })).not.toHaveProperty('link');
+  });
+
   it('refuses a record of another version or without what it needs', () => {
     expect(analysisHandoffOf('a1', undefined)).toBeUndefined();
     expect(analysisHandoffOf('a1', { ...RECORD, version: 2 })).toBeUndefined();

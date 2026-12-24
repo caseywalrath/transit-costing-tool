@@ -93,6 +93,11 @@ export const ROUTE_DEFINITION_COVERAGE: Coverage = {
   splitSharedRouteStops: { kind: 'splitRouteStops', resolve: async ([input], lookup) => routeStopTarget(lookup, input) },
   deleteRouteStops: { kind: 'deleteRouteStops', resolve: async ([input], lookup) => routeStopTarget(lookup, input) },
   mergeRouteStops: { kind: 'mergeRouteStops', resolve: async ([input], lookup) => routeStopTarget(lookup, input) },
+  // Decision 0099.
+  applyStopScenarioCopy: { kind: 'copyStopsFromScenario', resolve: async ([preview]) => {
+    const copy = preview as { scenarioId: string; routeId: string; sourceScenarioName: string };
+    return { scope: 'scenario', scenarioId: copy.scenarioId, refs: { routeId: copy.routeId }, extraNames: { sourceScenario: copy.sourceScenarioName } };
+  } },
 };
 
 /** Decision 0087. A stop-list command takes `{ routeId, … }`; its Scenario is the Route's. `saveRouteStopRecords` is not covered. */
@@ -191,6 +196,14 @@ export const BLOCKING_COVERAGE: Coverage = {
 /** Decision 0089 item 4. Adding Routes from a feed to a Scenario; Undo removes the added Routes and what they own. */
 export const GTFS_IMPORT_COVERAGE: Coverage = {
   addRoutes: { kind: 'importGtfsRoutes', resolve: async ([scenarioId]) => ({ scope: 'scenario', scenarioId: scenarioId as string }) },
+};
+
+/** Decision 0102. What was changed in the Transit Analysis Tool, taken over in one step; Undo gives the lines and stops back and removes the added Routes. */
+export const ANALYSIS_CHANGES_COVERAGE: Coverage = {
+  applyAnalysisChanges: { kind: 'applyAnalysisChanges', resolve: async ([write]) => {
+    const { scenarioId, routeId } = write as { scenarioId: string; routeId?: string };
+    return { scope: 'scenario', scenarioId, ...(routeId ? { refs: { routeId } } : {}) };
+  } },
 };
 
 export const PLANNED_FREQUENCY_COVERAGE: Coverage = {

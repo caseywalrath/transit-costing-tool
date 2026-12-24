@@ -13,7 +13,9 @@ import { copyRuntimeProfile, normalizeRuntimeProfile, reverseCopyRuntimeProfile,
 import type { Block, BlockActivity, Node, PatternStopPlacement, Project, ProjectSnapshot, Route, RouteDefinitionAggregate, RouteDirection, RouteOwnAnnualServiceDays, RoutePattern, RouteStop, RouteStopSet, RuntimeAssignment, RuntimeProfile, Scenario, ServiceDayDefinition, StopInterpolation, StopTimeRoundingSeconds, TimepointLocations, TimepointStopCodes, TimepointStopNames, ValidationFinding } from '../domain/types';
 import { validateNodeDeletion, validateRouteDefinition } from '../domain/validation';
 import { adjustBlockReferences } from '../domain/trips';
-import { normalizePlacements, normalizeStopLocation, normalizeTimepointLocations, normalizeTimepointStopCodes, normalizeTimepointStopNames, pruneRouteStopSets, reconcilePlacements, reconcileTimepointLocations, reconcileTimepointStopCodes, reconcileTimepointStopNames, validateRouteStopSet } from '../domain/stops';
+import { applyStopScenarioCopy, isEmptyStopCopy, planStopScenarioCopy, type StopCopySide, type StopScenarioCopyPlan } from '../domain/stopScenarioCopy';
+import { reconcilePatternLine } from '../domain/patternLines';
+import { DEFAULT_STOP_ROUNDING_SECONDS, normalizePlacements, normalizeStopLocation, normalizeTimepointLocations, normalizeTimepointStopCodes, normalizeTimepointStopNames, pruneRouteStopSets, reconcilePlacements, reconcileTimepointLocations, reconcileTimepointStopCodes, reconcileTimepointStopNames, validateRouteStopSet } from '../domain/stops';
 import { applyStopPlacementPlan, applyTimepointCodePlan, applyTimepointLocationPlan, applyTimepointNamePlan, planStopCopy, planStopFill, stopCopyCandidatePatternIds, type StopPlacementPlan } from '../domain/stopPlacementMatching';
 import { authoritativeTripsCsv, blockActivitiesCsv, blocksCsv, directionColumnsCsv, directionsCsv, generationSetsCsv, nodesCsv, patternPointsCsv, patternsCsv, routeCsv, runtimeBandsCsv, scheduledPointsCsv, tripsCsv } from '../persistence/csv';
 import type { BackupPort, LocalDataProtection, ProjectImportOptions, RouteDefinitionRepository, SaveStatus } from './ports';
@@ -357,7 +359,15 @@ export interface StopPlacementPreview extends StopPlacementPlan {
   /** Node ID → name, for every timepoint a stop ID, location or stop name change or skip names (Decisions 0080, 0085, 0092). */
   nodeNames: Record<string, string>;
 }
-export const STOPS_CHANGED_ELSEWHERE = 'Stops changed after this editor opened. Close it and open it again.';
+/** Decision 0099. What one other Scenario of the Project would fill in on a Route, with the names the review shows. */
+export interface StopScenarioCopyPreview {
+  scenarioId: string; routeId: string;
+  sourceScenarioId: string; sourceScenarioName: string;
+  plan: StopScenarioCopyPlan;
+  /** The Route's patterns that would change or that have a segment without a match, by name. */
+  patterns: { patternId: string; name: string; stopCount: number; locationCount: number; unmatched: string[] }[];
+}
+export const STOPS_CHANGED_ELSEWHERE ='Stops changed after this editor opened. Close it and open it again.';
 export const STOP_COPY_UNDO_REFUSED = "These stops were changed after the copy, so it can't be undone.";
 /** Decision 0087. Messages for the route stop command errors. They live here, not in src/ui, because the application layer must not import UI code. */
 const ROUTE_STOP_COMMAND_MESSAGES: Record<RouteStopCommandErrorCode, string> = {
@@ -372,6 +382,23 @@ export function routeStopCommandMessage(code: RouteStopCommandErrorCode): string
 function requireRouteStops(set: RouteStopSet | undefined): RouteStopSet {
   if (!set) throw new Error('The stops of this route were removed by this change.');
   return set;
+}
+const stopCopySide = (records: ScenarioRecords): StopCopySide => ({ patterns: records.patterns, nodes: records.nodes, directions: records.directions ?? [], stopSets: records.routeStopSets ?? [] });
+const stopScenarioCopyPlan = (target: ScenarioRecords, routeId: string, source: ScenarioRecords) => planStopScenarioCopy({ target: { ...stopCopySide(target), routeId }, source: stopCopySide(source) });
+function describeStopScenarioCopy(target: ScenarioRecords, routeId: string, source: ScenarioRecords, plan: StopScenarioCopyPlan): StopScenarioCopyPreview {
+  const nodeName = new Map(target.nodes.map((node) => [node.id, node.shortName || node.name] as const));
+  const patterns = target.patterns.filter((pattern) => pattern.routeId === routeId).map((pattern) => {
+    const points = [...pattern.points].sort((left, right) => left.sequence - right.sequence);
+    return {
+      patternId: pattern.id,
+      name: pattern.name || 'Untitled pattern',
+      stopCount: plan.segments.filter((segment) => segment.patternId === pattern.id).reduce((sum, { entries }) => sum + entries.length, 0),
+      locationCount: plan.points.filter((point) => point.patternId === pattern.id && point.location).length,
+      unmatched: plan.unmatchedSegments.filter((segment) => segment.patternId === pattern.id)
+        .map(({ segmentIndex }) => `${nodeName.get(points[segmentIndex].nodeId) ?? 'Unnamed point'} → ${nodeName.get(points[segmentIndex + 1].nodeId) ?? 'Unnamed point'}`),
+    };
+  }).sort((left, right) => left.name.localeCompare(right.name, undefined, { numeric: true, sensitivity: 'base' }) || left.patternId.localeCompare(right.patternId));
+  return { scenarioId: target.scenario.id, routeId, sourceScenarioId: source.scenario.id, sourceScenarioName: source.scenario.name, plan, patterns };
 }
 const STOP_COPY_PREVIEW_STALE = 'Stops changed after the preview. Review the changes again.';
 interface StopCopyUndo { routeId: string; scenarioId: string; before: RouteStopSet; writtenUpdatedAt: string; patternCount: number }
@@ -937,6 +964,8 @@ export class RouteDefinitionService {
         ...(Object.keys(timepointStopCodesByPatternId).length ? { timepointStopCodesByPatternId } : {}),
         ...(Object.keys(timepointLocationsByPatternId).length ? { timepointLocationsByPatternId } : {}),
         ...(Object.keys(timepointStopNamesByPatternId).length ? { timepointStopNamesByPatternId } : {}),
+        // Decision 0101: the Stops editor does not change lines.
+        ...(stored?.linesByPatternId ? { linesByPatternId: stored.linesByPatternId } : {}),
         ...(interpolation === 'distance' ? { interpolation } : {}),
         createdAt: stored?.createdAt ?? now,
         updatedAt: now,
@@ -980,6 +1009,44 @@ export class RouteDefinitionService {
   /** Decision 0087 section 5 (RS2): merges stop records into one. Repeats within a segment are refused by validation. */
   async mergeRouteStops(input: { routeId: string; keepStopId: string; mergeStopIds: string[]; baseUpdatedAt: string }): Promise<RouteStopSet> {
     return requireRouteStops(await this.writeRouteStops(input.routeId, input.baseUpdatedAt, (stored) => mergeStopsInSet(stored, { keepStopId: input.keepStopId, mergeStopIds: input.mergeStopIds })));
+  }
+
+  /** Decision 0099. What each other Scenario of the Project would fill in on this Route, the one that fills the most first. Nothing is written. */
+  async previewStopScenarioCopies(routeId: string): Promise<StopScenarioCopyPreview[]> {
+    const target = await this.recordsForRoute(routeId);
+    const scenarios = (await this.repository.listScenarios(target.scenario.projectId)).filter((scenario) => scenario.id !== target.scenario.id);
+    const previews: StopScenarioCopyPreview[] = [];
+    for (const scenario of scenarios) {
+      const source = await this.repository.getScenarioRecords(scenario.id);
+      if (source) previews.push(describeStopScenarioCopy(target, routeId, source, stopScenarioCopyPlan(target, routeId, source)));
+    }
+    const filled = ({ plan }: StopScenarioCopyPreview) => plan.segments.length + plan.points.length + plan.stops.length;
+    return previews.sort((left, right) => filled(right) - filled(left));
+  }
+
+  /**
+   * Decision 0099. Writes a reviewed copy in one write. The plan is built again from the stored records inside the write (Decision 0036); if
+   * it no longer matches the preview, nothing is written.
+   */
+  async applyStopScenarioCopy(preview: StopScenarioCopyPreview): Promise<RouteStopSet> {
+    if (isEmptyStopCopy(preview.plan)) throw new Error('No stops would change.');
+    this.stopCopyUndo = undefined;
+    const source = await this.repository.getScenarioRecords(preview.sourceScenarioId);
+    const written = await this.updateScenarioRecords(preview.scenarioId, (current) => {
+      const route = current.routes.find((candidate) => candidate.id === preview.routeId);
+      if (!route) throw new Error('The selected route is no longer available.');
+      const plan = source && stopScenarioCopyPlan(current, preview.routeId, source);
+      if (!plan || JSON.stringify(plan) !== JSON.stringify(preview.plan)) throw new Error(STOP_COPY_PREVIEW_STALE);
+      const now = this.now();
+      const patterns = current.patterns.filter((candidate) => candidate.routeId === preview.routeId);
+      const stored = (current.routeStopSets ?? []).find((set) => set.routeId === preview.routeId)
+        ?? { id: newId(), scenarioId: route.scenarioId, routeId: route.id, roundingSeconds: DEFAULT_STOP_ROUNDING_SECONDS, stops: [], placementsByPatternId: {}, createdAt: now, updatedAt: now };
+      const next = withUpdatedAt(applyStopScenarioCopy(stored, patterns, plan, newId), now);
+      const findings = validateRouteStopSet(next, patterns);
+      if (findings.some((finding) => finding.severity === 'error')) throw new RouteStopValidationError(findings);
+      return { ...current, routeStopSets: [...(current.routeStopSets ?? []).filter((set) => set.routeId !== preview.routeId), next] };
+    });
+    return requireRouteStops(written.routeStopSets?.find((set) => set.routeId === preview.routeId));
   }
 
   /**
@@ -1876,6 +1943,7 @@ export class RouteDefinitionService {
       let codesByPatternId = set.timepointStopCodesByPatternId;
       let locationsByPatternId = set.timepointLocationsByPatternId;
       let namesByPatternId = set.timepointStopNamesByPatternId;
+      let linesByPatternId = set.linesByPatternId;
       for (const change of changes) {
         const placements = set.placementsByPatternId[change.saved.id];
         if (placements) {
@@ -1900,10 +1968,16 @@ export class RouteDefinitionService {
           const reconciled = reconcileTimepointStopNames(change.saved, change.next, names).names;
           if (JSON.stringify(reconciled) !== JSON.stringify(names)) namesByPatternId = { ...namesByPatternId, [change.saved.id]: reconciled };
         }
+        // Decision 0101: a segment keeps its line only while it is between the same two points on the same Nodes. An emptied entry is pruned below.
+        const line = set.linesByPatternId?.[change.saved.id];
+        if (line) {
+          const reconciled = reconcilePatternLine(change.saved, change.next, line);
+          if (Object.keys(reconciled).length !== Object.keys(line).length) linesByPatternId = { ...linesByPatternId, [change.saved.id]: reconciled };
+        }
       }
-      return placementsByPatternId === set.placementsByPatternId && codesByPatternId === set.timepointStopCodesByPatternId && locationsByPatternId === set.timepointLocationsByPatternId && namesByPatternId === set.timepointStopNamesByPatternId
+      return placementsByPatternId === set.placementsByPatternId && codesByPatternId === set.timepointStopCodesByPatternId && locationsByPatternId === set.timepointLocationsByPatternId && namesByPatternId === set.timepointStopNamesByPatternId && linesByPatternId === set.linesByPatternId
         ? set
-        : withUpdatedAt({ ...set, placementsByPatternId, ...(codesByPatternId ? { timepointStopCodesByPatternId: codesByPatternId } : {}), ...(locationsByPatternId ? { timepointLocationsByPatternId: locationsByPatternId } : {}), ...(namesByPatternId ? { timepointStopNamesByPatternId: namesByPatternId } : {}) }, now);
+        : withUpdatedAt({ ...set, placementsByPatternId, ...(codesByPatternId ? { timepointStopCodesByPatternId: codesByPatternId } : {}), ...(locationsByPatternId ? { timepointLocationsByPatternId: locationsByPatternId } : {}), ...(namesByPatternId ? { timepointStopNamesByPatternId: namesByPatternId } : {}), ...(linesByPatternId ? { linesByPatternId } : {}) }, now);
     });
     return { ...next, routeStopSets: pruneRouteStopSets(sets, { routes: next.routes, patterns: next.patterns }) };
   }
@@ -1997,6 +2071,8 @@ export type RouteDefinitionApplication = Pick<RouteDefinitionService,
   | 'splitSharedRouteStops'
   | 'deleteRouteStops'
   | 'mergeRouteStops'
+  | 'previewStopScenarioCopies'
+  | 'applyStopScenarioCopy'
   | 'previewStopFill'
   | 'applyStopFill'
   | 'previewStopCopy'

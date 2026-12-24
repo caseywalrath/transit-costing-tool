@@ -94,11 +94,15 @@ export interface ExportStopInput {
   routes: ExportRouteInput[];
   /** Every Node that a pattern point of these Routes refers to. */
   nodes: ExportNodeInput[];
+  /** Decision 0100 item 4. A stop without an entered stop ID is named by its record's ID, and two places under one stop ID are two stops. */
+  recordIds?: boolean;
 }
 
 export interface ExportStopsResult {
   /** One per stop ID, sorted by stop ID. Only accepted stops; when refusals exist the export is not written. */
   stops: ExportStop[];
+  /** Decision 0100 item 4: stop ID → the Route stops and timepoints it stands for, as `stopRecordKey` names them. Only with `recordIds`. */
+  recordsByStopId?: Map<string, string[]>;
   /** Route ID → Route stop ID → stop ID, for each Route stop that an exported pattern places. Includes refused ones. */
   byRouteStop: Map<string, Map<string, string>>;
   /** Pattern ID → pattern point ID → stop ID. Covers every timepoint of every selected pattern, including ones that are refused. */
@@ -199,4 +203,6 @@ export interface GtfsExportResult {
   warnings: GtfsExportIssue[];
   /** Route entity ID → export route_id, for each exported Route. A skipped or unselected Route has none. */
   exportRouteIds: ReadonlyMap<EntityId, string>;
+  /** Decision 0100 item 4. See `ExportStopsResult.recordsByStopId`. Only with `recordIds`. */
+  recordsByStopId?: ReadonlyMap<string, string[]>;
 }
