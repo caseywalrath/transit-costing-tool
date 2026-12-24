@@ -299,7 +299,7 @@ function addFeedRoutes(
   };
 }
 
-export type GtfsImportRepository = Pick<RouteDefinitionRepository, 'getProject' | 'listScenarios' | 'saveScenarioRecords' | 'updateScenarioRecords'>;
+export type GtfsImportRepository = Pick<RouteDefinitionRepository, 'getProject' | 'listProjects' | 'listScenarios' | 'saveScenarioRecords' | 'updateScenarioRecords'>;
 
 export class GtfsImportService {
   /**
@@ -314,11 +314,13 @@ export class GtfsImportService {
 
   /**
    * Level A (Decision 0089 item 2): a new Project holding one Scenario, written as a copy through the project-import path. The copy is named
-   * as the feed's Project is named, not "… Copy".
+   * as the feed's Project is named, not "… Copy". A name given by the caller gets " 2" when a Project has it already (Decision 0098 item 5):
+   * the same Routes are sent again after each change to them, and a feed's name has its date.
    */
   async importAsProject(options: ScenarioFromFeedOptions): Promise<Project> {
     const snapshot = projectFromFeed(options);
-    return this.routeDefinition.importProject(exportProjectJson(snapshot), { name: snapshot.project.name });
+    const taken = new Set(options.projectName ? (await this.repository.listProjects()).map((project) => project.name) : []);
+    return this.routeDefinition.importProject(exportProjectJson(snapshot), { name: uniqueName(snapshot.project.name, taken) });
   }
 
   /**

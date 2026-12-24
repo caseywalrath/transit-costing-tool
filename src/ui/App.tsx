@@ -32,6 +32,8 @@ import { userMessage } from './shared/messages';
 import { RouteWorkspace } from './route/RouteWorkspace';
 import { GtfsImportDialog, type GtfsImportCommands, type GtfsImportOutcome, type ImportLevel } from './gtfs/GtfsImportDialog';
 import { importedNoticeText } from './gtfs/gtfsImportReviewModel';
+import { useAnalysisHandoff } from './gtfs/useAnalysisHandoff';
+import type { AnalysisHandoff, AnalysisHandoffs } from '../application/gtfs/analysisHandoff';
 import { GtfsExportDialog, type GtfsExportDraft } from './gtfsExport/GtfsExportDialog';
 import { exportedNoticeText } from './gtfsExport/gtfsExportModel';
 import type { GtfsExportCommands, GtfsExportDone } from '../application/gtfsExport/gtfsExportService';
@@ -40,7 +42,7 @@ import { headerStatus, routeOptionLabel } from './shell/headerStatus';
 import { ContextField } from './shared/ContextField';
 import { SegmentedControl } from './shared/SegmentedControl';import { TripsOrSideBySide, useSideBySideWidth, type SideBySideControl } from './trips/SideBySideTrips';
 
-export type Props = { service: RouteDefinitionApplication; tripService: TripGenerationApplication; blockingService: BlockingCommands & BlockingQueries; costingService: CostingCommands & CostingQueries; /** The comparison service (Decision 0091). Without it the Compare tab is off. */ compareService?: CompareApplication; plannedFrequencyService: PlannedFrequencyService; /** The GTFS import service (Decision 0089). Without it the three "from GTFS feed" menu entries are off. */ gtfsImportService?: GtfsImportCommands; /** The GTFS export service (Decision 0090). Without it the two "Export as GTFS feed" menu entries are off. */ gtfsExportService?: GtfsExportCommands; session?: SessionStatusQueries; restorePoints?: import('../application/restorePointService').RestorePointCommands & import('../application/restorePointService').RestorePointQueries };
+export type Props = { service: RouteDefinitionApplication; tripService: TripGenerationApplication; blockingService: BlockingCommands & BlockingQueries; costingService: CostingCommands & CostingQueries; /** The comparison service (Decision 0091). Without it the Compare tab is off. */ compareService?: CompareApplication; plannedFrequencyService: PlannedFrequencyService; /** The GTFS import service (Decision 0089). Without it the three "from GTFS feed" menu entries are off. */ gtfsImportService?: GtfsImportCommands; /** Routes sent by the Transit Analysis Tool (Decision 0098). Without it an address with a handoff opens the application alone. */ analysisHandoffs?: AnalysisHandoffs; /** The GTFS export service (Decision 0090). Without it the two "Export as GTFS feed" menu entries are off. */ gtfsExportService?: GtfsExportCommands; session?: SessionStatusQueries; restorePoints?: import('../application/restorePointService').RestorePointCommands & import('../application/restorePointService').RestorePointQueries };
 /** `undoId` (Decision 0081): the restore point the notice's Undo button restores. `detail` is one more line under the text; `action` is one more button, after Undo. */
 export type Notice = { kind: 'error' | 'success' | 'info'; text: string; undoId?: string; detail?: string; action?: { label: string; onSelect: () => void } } | undefined;
 export type ActiveTab = 'route' | 'trips' | 'blocking' | 'costing' | 'compare';
@@ -60,7 +62,7 @@ export function saveSelectionPreference(preference: SelectionPreference) {
 
 export function formatBackupTime(iso: string) { return new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }); }
 
-export function App({ service, tripService, blockingService, costingService, compareService, plannedFrequencyService, gtfsImportService, gtfsExportService, session, restorePoints }: Props) {
+export function App({ service, tripService, blockingService, costingService, compareService, plannedFrequencyService, gtfsImportService, analysisHandoffs, gtfsExportService, session, restorePoints }: Props) {
   const [projects, setProjects] = useState<Project[]>([]);
   const [projectId, setProjectId] = useState('');
   const [scenarioId, setScenarioId] = useState('');
@@ -85,6 +87,8 @@ export function App({ service, tripService, blockingService, costingService, com
   const [tripProfileBusy, setTripProfileBusy] = useState(false);
   /** The open GTFS import dialog and the level it was opened for (Decision 0089 item 1). */
   const [gtfsImportLevel, setGtfsImportLevel] = useState<ImportLevel>();
+  /** The Routes from the Transit Analysis Tool that the open import dialog holds (Decision 0098). */
+  const [analysisHandoff, setAnalysisHandoff] = useState<AnalysisHandoff>();
   /** Whether the GTFS export dialog is open (Decision 0090). */
   const [gtfsExportOpen, setGtfsExportOpen] = useState(false);
   /** Unsaved export choices kept while the planner opens a Route from the Problems table; they belong to one Scenario and this session. */
@@ -334,7 +338,7 @@ export function App({ service, tripService, blockingService, costingService, com
    * imported Route on the Route tab; the notice names the file, offers Undo for added Routes, and offers the report.
    */
   async function finishGtfsImport(outcome: GtfsImportOutcome) {
-    setGtfsImportLevel(undefined);
+    closeGtfsImport();
     try {
       // A new Scenario with imported blocks opens on its "From feed" Blocking scenario. The new Scenario also has an empty Default one, and
       // an empty one is never a cost basis. The choice is stored in the memory the scope bar writes, before the Scenario opens, so the shell
@@ -455,6 +459,17 @@ export function App({ service, tripService, blockingService, costingService, com
     const guard = activeTab === 'costing' ? costingNavigationGuard.current : activeTab === 'trips' ? tripNavigationGuard.current : activeTab === 'route' ? routeNavigationGuard.current : undefined;
     if (guard) { guard(action); return; }
     action();
+  }
+  const endAnalysisHandoff = useAnalysisHandoff(analysisHandoffs, sessionStatus.mode === 'active', (handoff) => {
+    if (!handoff) { setNotice({ kind: 'info', text: 'The routes from the Transit Analysis Tool are no longer stored in this browser. Send them again.' }); return; }
+    requestRouteNavigation(() => setAnalysisHandoff(handoff));
+  });
+  const importLevel = analysisHandoff ? 'A' : gtfsImportLevel;
+  /** Closes the import dialog of this render. A handoff that arrived since, while an import was being saved, keeps its own dialog. */
+  function closeGtfsImport() {
+    setGtfsImportLevel(undefined);
+    if (analysisHandoff) endAnalysisHandoff(analysisHandoff.id);
+    setAnalysisHandoff((current) => (current?.id === analysisHandoff?.id ? undefined : current));
   }
   async function renameTripProfile(name: string) {
     const profile = records?.tripProfiles?.find((item) => item.id === workspaceTripProfileId);
@@ -639,13 +654,16 @@ export function App({ service, tripService, blockingService, costingService, com
       {activeTab === 'compare' && compareService ? <CompareWorkspace key={`compare-${projectId}-${restoreVersion}`} compareService={compareService} projectId={projectId} appScenarioId={scenarioId} appTripProfileId={workspaceTripProfileId} onError={(error, fallback) => showError(error, fallback ?? 'Unable to compare scenarios.')} /> : activeTab === 'costing' && records ? (costBasisKind ? <CostingWorkspace key={`costing-${restoreVersion}`} tripProfileId={workspaceTripProfileId} blockingScenarioId={workspaceBlockingScenarioId} basisKind={costBasisKind} onBasisKindChange={chooseCostBasisKind} scopeSlot={scopeSlot} costingService={costingService} scenario={records.scenario} projectName={selectedProject?.name ?? ''} serviceDays={records.serviceDays} tripProfiles={records.tripProfiles ?? []} routes={records.routes} onRegisterNavigationGuard={(guard) => { costingNavigationGuard.current = guard; }} onError={(error, fallback) => showError(error, fallback ?? 'Unable to update Costing.')} /> : null) : aggregate ? <><div hidden={activeTab !== 'route'}><RouteWorkspace key={aggregate.route.id} service={service} aggregate={aggregate} findings={findings} selectedPatternId={selectedPatternId} segmentMiles={(pattern, index) => service.getSegmentMiles(pattern, index)} onRoute={saveRouteField} onRenameDirection={renameDirection} onServiceDay={updateServiceDay} serviceDays={records.serviceDays} onCommitted={acceptRouteEdit} onDeletePattern={deleteSelectedPattern} onSelectPattern={setSelectedPatternId} onRegisterNavigationGuard={(guard) => { routeNavigationGuard.current = guard; }} onError={(error) => showError(error, 'Unable to save route changes.')} plannedFrequencyService={plannedFrequencyService} tripProfileId={workspaceTripProfileId} active={activeTab === 'route'} /></div>{activeTab === 'trips' && <TripsOrSideBySide sideBySide={sideBySideControl} tripChangeUndo={tripChangeUndo} tripPatternSelections={tripPatternSelections} onTripPatternChange={(key, id) => setTripPatternSelections((current) => ({ ...current, [key]: id }))} service={service} tripService={tripService} plannedFrequencyService={plannedFrequencyService} blockingService={blockingService} aggregate={aggregate} records={records} serviceDayId={workspaceServiceDayId} directionId={workspaceDirectionId} tripProfileId={workspaceTripProfileId} tripProfileBusy={tripProfileBusy} onTripProfileChange={setWorkspaceTripProfileId} crumbSlot={crumbSlot} blockingScenarioId={workspaceBlockingScenarioId} onBlockingScenarioChange={setWorkspaceBlockingScenarioId} blockingScenarioListVersion={blockingScenarioListVersion} onBlockingScenarioListChanged={blockingScenariosChanged} onTripProfileRename={() => setNameDialog({ title: 'Rename trip profile', label: 'Name', initialValue: records.tripProfiles?.find((profile) => profile.id === workspaceTripProfileId)?.name, submitLabel: 'Rename', action: renameTripProfile })} onTripProfileCopy={() => setNameDialog({ title: 'Copy trip profile', label: 'Name', initialValue: `${records.tripProfiles?.find((profile) => profile.id === workspaceTripProfileId)?.name ?? ''} Copy`, submitLabel: 'Copy', action: copyTripProfile })} onTripProfileCreate={openTripProfileNew} onTripProfileDelete={deleteTripProfile} onRegisterNavigationGuard={(guard) => { tripNavigationGuard.current = guard; }} runtimeVersion={runtimeVersion} onRuntimeChanged={() => setRuntimeVersion((current) => current + 1)} onError={(error, fallback) => showError(error, fallback ?? 'Unable to update trips.')} />}{activeTab === 'blocking' && <BlockingWorkspace dataVersion={runtimeVersion} crumbSlot={crumbSlot} tripProfileId={workspaceTripProfileId} blockingScenarioId={workspaceBlockingScenarioId} onBlockingScenarioChange={setWorkspaceBlockingScenarioId} onBlockingScenariosChanged={blockingScenariosChanged} scopeSlot={scopeSlot} blockingService={blockingService} tripService={tripService} aggregate={aggregate} records={records} routes={records.routes} routeId={routeId} onRouteChange={(nextRouteId) => requestRouteNavigation(() => { void reload(projectId, scenarioId, nextRouteId).catch(selectionFailed); })} onReload={() => reload(projectId, scenarioId, routeId)} onError={(error, fallback) => showError(error, fallback ?? 'Unable to update Blocking.')} />}</> : records.routes.length ? <section className="empty-state"><h2>No route selected</h2><p>Select a route in the Route field, or add one.</p><div className="empty-state__actions"><button type="button" onClick={() => requestRouteNavigation(() => { void addRoute(); })}>New route</button></div></section> : <section className="empty-state"><h2>No routes</h2><p>Scenario “{records.scenario.name}” has no routes.</p><div className="empty-state__actions"><button type="button" className="primary" onClick={() => requestRouteNavigation(() => { void addRoute(); })}>New route</button></div></section>}
     </WorkspaceErrorBoundary>}
     {nameDialog && <NameDialogForm dialog={nameDialog} onClose={() => setNameDialog(undefined)} />}
-    {gtfsImportLevel && gtfsImportService && <GtfsImportDialog
-      level={gtfsImportLevel}
+    {importLevel && gtfsImportService && <GtfsImportDialog
+      // A handoff that arrives while the dialog is open gets a dialog of its own.
+      key={analysisHandoff?.id ?? 'feed'}
+      level={importLevel}
       service={gtfsImportService}
-      onClose={() => setGtfsImportLevel(undefined)}
+      {...(analysisHandoff ? { handoff: analysisHandoff } : {})}
+      onClose={closeGtfsImport}
       onImported={(outcome) => { void finishGtfsImport(outcome); }}
-      {...(gtfsImportLevel === 'B' ? { projectId, projectName: selectedProject?.name ?? '' } : {})}
-      {...(gtfsImportLevel === 'C' && records ? {
+      {...(importLevel === 'B' ? { projectId, projectName: selectedProject?.name ?? '' } : {})}
+      {...(importLevel === 'C' && records ? {
         scenarioId,
         scenarioName: records.scenario.name,
         existingRouteNames: records.routes.map((route) => route.name),

@@ -41,6 +41,13 @@ describe('projectFromFeed (level A)', () => {
     expect(snapshot.project.name).toBe('Mini Test Transit (2026-01-05)');
     expect(snapshot.scenarios.map((scenario) => scenario.name)).toEqual(['Existing service']);
   });
+
+  it('takes a given Project name, and does not call its Scenario existing service (Decision 0098)', () => {
+    const snapshot = projectFromFeed(options('mini', { projectName: 'Colfax study' }));
+    expect(snapshot.project.name).toBe('Colfax study');
+    expect(snapshot.scenarios.map((scenario) => scenario.name)).toEqual(['Scenario 1']);
+    expect(snapshot.scenarios[0].importNotes?.[0].publisher).toBe('Mini Test Transit');
+  });
 });
 
 describe('scenarioFromFeed', () => {
