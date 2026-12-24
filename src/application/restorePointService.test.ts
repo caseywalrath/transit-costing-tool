@@ -352,6 +352,24 @@ describe('every covered command can be restored to the exact records before it',
     await roundTrip(h, 'clearPlan', () => h.plannedFrequencies.clearPlan(h.fixture.plan.routeId, h.fixture.weekday));
   }));
 
+  it('route stops: applyStopScenarioCopy', () => withHarness(async (h) => {
+    const routeId = h.fixture.planPattern.routeId;
+    const copy = await h.routeDefinition.duplicateScenarioById(h.scenarioId, 'Source copy');
+    // Setup, outside the round trip: this Route loses its stops, and the copy still has them.
+    const set = (await h.routeDefinition.getRouteStopSet(routeId))!;
+    await h.routeDefinition.deleteRouteStops({ routeId, stopIds: set.stops.map((stop) => stop.id), baseUpdatedAt: set.updatedAt });
+    const [preview] = await h.routeDefinition.previewStopScenarioCopies(routeId);
+    expect(preview).toMatchObject({ sourceScenarioId: copy.scenario.id, sourceScenarioName: 'Source copy' });
+    expect(preview.patterns.reduce((sum, pattern) => sum + pattern.stopCount, 0)).toBeGreaterThan(0);
+    await roundTrip(h, 'copyStopsFromScenario', async () => {
+      const written = await h.routeDefinition.applyStopScenarioCopy(preview);
+      expect(written.stops.map((stop) => stop.name).sort()).toEqual(set.stops.map((stop) => stop.name).sort());
+      // The same review cannot be written twice: nothing is empty any more.
+      await expect(h.routeDefinition.applyStopScenarioCopy(preview)).rejects.toThrow('Stops changed after the preview');
+    });
+    expect((await h.restorePoints.listRestorePoints())[0]).toMatchObject({ restoredKind: 'copyStopsFromScenario', names: { sourceScenario: 'Source copy' } });
+  }));
+
   it('planned frequency: applyCopyFromDay', () => withHarness(async (h) => {
     const target = h.fixture.snapshot.serviceDays.find((day) => day.id !== h.fixture.weekday)!;
     await roundTrip(h, 'copyPlanFromDay', async () => h.plannedFrequencies.applyCopyFromDay(await h.plannedFrequencies.previewCopyFromDay(h.fixture.plan.routeId, h.fixture.weekday, target.id)));

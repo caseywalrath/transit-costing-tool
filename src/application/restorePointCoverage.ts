@@ -93,6 +93,11 @@ export const ROUTE_DEFINITION_COVERAGE: Coverage = {
   splitSharedRouteStops: { kind: 'splitRouteStops', resolve: async ([input], lookup) => routeStopTarget(lookup, input) },
   deleteRouteStops: { kind: 'deleteRouteStops', resolve: async ([input], lookup) => routeStopTarget(lookup, input) },
   mergeRouteStops: { kind: 'mergeRouteStops', resolve: async ([input], lookup) => routeStopTarget(lookup, input) },
+  // Decision 0099.
+  applyStopScenarioCopy: { kind: 'copyStopsFromScenario', resolve: async ([preview]) => {
+    const copy = preview as { scenarioId: string; routeId: string; sourceScenarioName: string };
+    return { scope: 'scenario', scenarioId: copy.scenarioId, refs: { routeId: copy.routeId }, extraNames: { sourceScenario: copy.sourceScenarioName } };
+  } },
 };
 
 /** Decision 0087. A stop-list command takes `{ routeId, … }`; its Scenario is the Route's. `saveRouteStopRecords` is not covered. */

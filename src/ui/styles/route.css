@@ -190,6 +190,7 @@
 /* The generic `.confirm-dialog > div` rule makes direct child divs right-aligned flex rows (dialogs.css); these are laid out here instead. */
 .confirm-dialog.route-stop-dialog { width: min(600px, 100%); max-height: calc(100vh - 32px); overflow-y: auto; }
 .confirm-dialog.route-stop-dialog > div.preview-times, .confirm-dialog.route-stop-dialog > div.segment-runtime-skips { display: block; }
+.confirm-dialog.route-stop-dialog > div.preview-times + div.dialog-actions { margin-top: var(--space-3); }
 .confirm-dialog.route-stop-dialog > div.route-stop-dialog__fields { display: grid; justify-content: stretch; }
 .route-stop-dialog .segment-runtime-skips p { margin: var(--space-3) 0 var(--space-1); }
 .confirm-dialog.route-stop-dialog > label.route-stop-dialog__check { display: flex; width: 100%; margin: var(--space-2) 0; }

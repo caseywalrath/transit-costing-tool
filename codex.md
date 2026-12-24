@@ -114,6 +114,7 @@ Use it to understand terminology, relationships, and expected outputs. Do not co
 - `docs/decisions/0096-menu-choices-and-commands.md`: menus put choices (flat rows, scrolling list) before a separator and commands (bordered, "+" on New) after it.
 - `docs/decisions/0097-gtfs-export-location-checks.md`: the GTFS export's stop ID conflict names both locations, and a new warning flags a stop implausibly far from its pattern neighbours.
 - `docs/decisions/0098-routes-from-the-analysis-tool.md`: Routes sent by the Transit Analysis Tool through the browser's shared storage. The stored record is an interface between two repositories: change it on both sides at once.
+- `docs/decisions/0099-copy-stops-from-another-scenario.md`: the Stops section fills a route's missing stops, stop IDs, names and locations from another scenario, matched by timepoint names (`src/domain/stopScenarioCopy.ts`).
 - `docs/implementation/`: phase-specific scope, work packages, and acceptance criteria.
 - `docs/implementation/ui-revision-plan.md`: the approved interface revision (Phase UR, Decision 0047), split into one-agent packages UR-0 to UR-12, with mockups and screenshots in `docs/implementation/ui-revision/`.
 - `docs/implementation/automatic-blocking.md`: the automatic blocking plan (Decision 0055), packages AB1 to AB5 for fresh-context implementers, with the approved mock-ups, screenshots, mock-up CSS, and a reference check script in `docs/implementation/automatic-blocking/`.
